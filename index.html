@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Your Name — Photography Portfolio</title>
+
+  <!--
+    Google Fonts (Customizable!):
+    To change fonts, replace this Google Fonts URL and update
+    --font-heading and --font-body inside the :root block of style.css.
+  -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="site-header">
+    <nav class="navbar container" aria-label="Primary navigation">
+      <a href="#" class="brand">Your Name<span class="brand-dot">.</span></a>
+
+      <ul class="nav-links">
+        <li><a href="#gallery">Gallery</a></li>
+        <li><a href="#about">About</a></li>
+        <li><a href="#contact">Contact</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Minimal Intro Section -->
+    <section class="intro-section container">
+      <div class="intro-grid">
+        <div>
+          <span class="eyebrow">Photography Portfolio</span>
+          <h1 class="intro-title">Quiet frames from busy streets &amp; moody light.</h1>
+          <p class="intro-subtitle">
+            An ongoing visual archive exploring candid street moments, slow-shutter
+            light trails, and atmospheric portraits.
+          </p>
+          <a href="#gallery" class="intro-cta">Explore Gallery &darr;</a>
+        </div>
+
+        <!-- Lead preview frame (uses one of your local images) -->
+        <figure class="intro-feature">
+          <img src="images/cover.jpg" alt="Vintage car light-trail study" />
+        </figure>
+      </div>
+    </section>
+
+    <!--
+      Gallery Section:
+      Notice that both #filter-bar and #gallery-grid start empty!
+      script.js automatically reads photos.js and builds all buttons & cards here.
+    -->
+    <section id="gallery" class="gallery-section container">
+      <div class="gallery-header">
+        <div>
+          <h2 class="section-title">Selected Works</h2>
+          <p class="gallery-count" id="gallery-count"></p>
+        </div>
+
+        <!-- Category filter buttons are generated automatically from photos.js -->
+        <div id="filter-bar" class="filter-bar" role="group" aria-label="Filter photos by category"></div>
+      </div>
+
+      <!-- Responsive CSS Grid populated automatically from photos.js -->
+      <div id="gallery-grid" class="gallery-grid" aria-live="polite"></div>
+    </section>
+
+    <!-- About Section -->
+    <section id="about" class="about-section container">
+      <div class="about-grid">
+        <h2 class="section-title">About</h2>
+        <div class="about-copy">
+          <p>
+            I am an independent photographer focused on capturing movement, shadow,
+            and everyday stories without staging the moment.
+          </p>
+          <p>
+            From bustling local markets to experimental long exposures, this site is
+            a living collection built cleanly from scratch with HTML, CSS, and JavaScript.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contact Section -->
+    <section id="contact" class="contact-section container">
+      <div class="contact-wrap">
+        <div>
+          <h2 class="section-title">Contact</h2>
+          <p class="contact-copy">
+            Open for portrait sessions, creative collaborations, and print inquiries.
+          </p>
+        </div>
+
+        <div class="contact-links">
+          <a href="mailto:hello@example.com" class="contact-pill">hello@example.com</a>
+          <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" class="contact-pill">
+            Instagram &rarr;
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer container">
+    <p>&copy; <span id="year"></span> Your Name Photography</p>
+    <p>Built with plain HTML, CSS &amp; JavaScript</p>
+  </footer>
+
+  <!--
+    Full-Screen Lightbox Modal:
+    Displays the clicked photo along with its title, category, description,
+    and optional EXIF note. Supports keyboard arrows (Desktop) & swipe (Mobile).
+  -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" aria-hidden="true">
+    <button type="button" id="lightbox-close" class="lightbox-close" aria-label="Close viewer">&times;</button>
+    <button type="button" id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="Previous photo">&#8249;</button>
+    <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Next photo">&#8250;</button>
+
+    <div class="lightbox-content" id="lightbox-content">
+      <div class="lightbox-media">
+        <img id="lightbox-img" src="" alt="" />
+      </div>
+
+      <div class="lightbox-details">
+        <div class="lightbox-meta">
+          <span id="lightbox-category"></span>
+          <span>&bull;</span>
+          <span id="lightbox-counter"></span>
+        </div>
+        <h3 id="lightbox-title" class="lightbox-title"></h3>
+        <p id="lightbox-description" class="lightbox-description"></p>
+        <p id="lightbox-exif" class="lightbox-exif"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Load photos.js FIRST so script.js can read the PHOTOS array -->
+  <script src="photos.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
