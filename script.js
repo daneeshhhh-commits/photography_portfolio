@@ -31,6 +31,33 @@ const CONTACT_RIPPLE_INTENSITY = 0.34;     // Translucent glass ring intensity (
 const CONTACT_RIPPLE_MAX = 12;             // Cap simultaneous ripples for smooth performance
 const CONTACT_RIPPLE_STEP_PX = 40;         // Minimum pointer movement (px) between move waves
 
+// Stop mid-page browser scroll restoration from colliding with masonry/font layout on refresh
+if ("scrollRestoration" in history) {
+  history.scrollRestoration = "manual";
+}
+
+// Temporary mobile isolation flags (?test=no-backdrop|no-svg|no-mask|no-glow|no-canvas|no-hero-anim)
+// Does nothing when ?test= is absent so normal visitors see the full experience.
+const activeTestFlags = new Set(
+  (new URLSearchParams(window.location.search).get("test") || "")
+    .split(",")
+    .map((flag) => flag.trim().toLowerCase())
+    .filter(Boolean)
+);
+const ALLOWED_TEST_FLAGS = new Set([
+  "no-backdrop",
+  "no-svg",
+  "no-mask",
+  "no-glow",
+  "no-canvas",
+  "no-hero-anim",
+]);
+activeTestFlags.forEach((flag) => {
+  if (ALLOWED_TEST_FLAGS.has(flag)) {
+    document.documentElement.classList.add(`test-${flag}`);
+  }
+});
+
 // Keep CSS crossfade variable synchronized with HERO_FADE_DURATION_MS
 document.documentElement.style.setProperty(
   "--hero-fade-duration",
@@ -40,6 +67,8 @@ document.documentElement.style.setProperty(
 // Enable SVG backdrop-filter refraction strictly on desktop browsers that support it cleanly
 // (Small desktop droplets use url(#...); mobile & wide panels stay on frosted blur/saturate)
 if (
+  !activeTestFlags.has("no-svg") &&
+  !activeTestFlags.has("no-backdrop") &&
   typeof window.chrome !== "undefined" &&
   window.matchMedia("(hover: hover) and (min-width: 769px)").matches &&
   CSS.supports("backdrop-filter", "blur(10px) url(#liquid-glass-refraction)")
@@ -179,7 +208,10 @@ function initHeroSlideshow() {
   const firstSrc = getHeroSlideSrc(first);
   const firstAmbSrc = getHeroAmbientSrc(first);
   heroSlideA.src = firstSrc;
-  heroSlideA.classList.add("is-active", "is-drifting");
+  heroSlideA.classList.add("is-active");
+  if (!activeTestFlags.has("no-hero-anim")) {
+    heroSlideA.classList.add("is-drifting");
+  }
 
   // Keep the full-site hero ambient backdrop synced using ultra-tiny glow thumbnail
   if (heroAmbientA) {
@@ -187,7 +219,7 @@ function initHeroSlideshow() {
     heroAmbientA.classList.add("is-active");
   }
 
-  if (heroPhotos.length <= 1) return;
+  if (heroPhotos.length <= 1 || activeTestFlags.has("no-hero-anim")) return;
 
   // Preload the upcoming photo right away
   const second = heroPhotos[1];
@@ -196,7 +228,7 @@ function initHeroSlideshow() {
 
   setInterval(() => {
     // Pause slideshow completely when scrolled out of view or tab is hidden
-    if (!isHeroInView || document.hidden) return;
+    if (!isHeroInView || document.hidden || activeTestFlags.has("no-hero-anim")) return;
 
     const nextIndex = (currentHeroIndex + 1) % heroPhotos.length;
     const nextPhoto = heroPhotos[nextIndex];
@@ -296,6 +328,7 @@ function initHeroAmbientScrollFade() {
   }
 
   function updateHeroAmbientOpacity(scrollY = window.scrollY) {
+    if (activeTestFlags.has("no-hero-anim") || activeTestFlags.has("no-glow")) return;
     const fadeDist = Math.max(HERO_AMBIENT_FADE_DISTANCE_PX, 1);
     const progress = Math.min(Math.max(scrollY / fadeDist, 0), 1);
     const nextOpacity = cachedHeroMaxOpacity * (1 - progress);
@@ -1132,10 +1165,6 @@ function layoutVisiblePhotosInMasonry() {
     frag.appendChild(col);
   }
 
-  const estGridWidth = galleryGrid.clientWidth || Math.min(window.innerWidth * 0.92, 1240);
-  const gapPx = colCount === 1 ? 0 : 24;
-  const estColWidth = Math.max(220, Math.floor((estGridWidth - gapPx * (colCount - 1)) / colCount));
-
   // Row-major placement: assign each sequential photo to the shortest column
   // so color harmony flows naturally left-to-right and top-to-bottom.
   visiblePhotos.forEach((photo, index) => {
@@ -1150,10 +1179,6 @@ function layoutVisiblePhotosInMasonry() {
     }
 
     const ratio = parseFloat(slot.dataset.ratio || "1.333");
-    const estCardHeight = Math.round(estColWidth / Math.max(ratio, 0.35));
-    // Accurate intrinsic size keeps scrollbar rock-steady when content-visibility: auto skips off-screen cards
-    slot.style.containIntrinsicSize = `auto ${estColWidth}px ${estCardHeight}px`;
-
     const waveOffset = Math.min((Math.floor(index / colCount) + shortestIdx) * 24, 140);
     slot.style.setProperty("--wave-delay", `${waveOffset}ms`);
 
@@ -1351,6 +1376,7 @@ function renderGallery({ skipCountUpdate = false } = {}) {
 let refreshTouchScrollFocus = null;
 
 function initTouchScrollFocusAmbient() {
+  if (activeTestFlags.has("no-glow")) return;
   const touchOnlyQuery = window.matchMedia("(hover: none)");
   const visibleSlots = new Set();
   const TOUCH_FOCUS_SETTLE_MS = 130;
@@ -1888,7 +1914,7 @@ function initNavController() {
    8. CONTACT BOX LIQUID RIPPLE CANVAS & INTERACTIVE GLASS TABS
    ========================================================================== */
 function initContactRipples() {
-  if (!contactPanel || !contactRippleCanvas) return;
+  if (!contactPanel || !contactRippleCanvas || activeTestFlags.has("no-canvas")) return;
 
   const ctx = contactRippleCanvas.getContext("2d");
   if (!ctx) return;
@@ -1915,14 +1941,19 @@ function initContactRipples() {
     }
   }
 
-  function resizeCanvas() {
+  function resizeCanvas(force = false) {
+    if (!force && window.innerWidth === lastViewportWidthForCanvas && panelWidth > 0) {
+      return;
+    }
+    lastViewportWidthForCanvas = window.innerWidth;
     const rect = contactPanel.getBoundingClientRect();
     cachedPanelRect = rect;
     const nextW = Math.round(rect.width);
     const nextH = Math.round(rect.height);
     if (nextW === panelWidth && nextH === panelHeight) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap backing store DPR at 1.5 to reduce mobile GPU fill work while keeping ripples crisp
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     panelWidth = nextW;
     panelHeight = nextH;
     contactRippleCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
@@ -1930,14 +1961,13 @@ function initContactRipples() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  resizeCanvas();
+  resizeCanvas(true);
   if ("ResizeObserver" in window) {
-    new ResizeObserver(resizeCanvas).observe(contactPanel);
+    new ResizeObserver(() => resizeCanvas(false)).observe(contactPanel);
   } else {
     window.addEventListener("resize", () => {
       if (window.innerWidth === lastViewportWidthForCanvas) return;
-      lastViewportWidthForCanvas = window.innerWidth;
-      resizeCanvas();
+      resizeCanvas(true);
     });
   }
 
@@ -2281,39 +2311,67 @@ function syncAllDroplets() {
   refreshNavSectionCache?.();
 }
 
-// Ignore vertical-only resizes caused by mobile browser address bar collapsing/expanding
-window.addEventListener("resize", () => {
-  if (window.innerWidth === lastViewportWidth) return;
-  lastViewportWidth = window.innerWidth;
+let appBootstrapped = false;
+
+function runPostLayoutSync({ restoreHash = false } = {}) {
   syncAllDroplets();
-});
 
-window.addEventListener("orientationchange", () => {
-  setTimeout(() => {
-    lastViewportWidth = window.innerWidth;
-    syncAllDroplets();
-  }, 120);
-});
+  if (restoreHash && window.location.hash) {
+    const target = document.querySelector(window.location.hash);
+    if (target) {
+      target.scrollIntoView({ behavior: "auto" });
+    }
+  }
 
-window.addEventListener("load", () => {
-  refreshNavSectionCache?.();
-});
-
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(syncAllDroplets);
+  onScrollHeroAmbient?.(window.scrollY);
+  onScrollNavSpy?.(window.scrollY);
+  refreshTouchScrollFocus?.();
 }
 
-document.getElementById("year").textContent = new Date().getFullYear();
+function bootstrapPortfolio() {
+  if (appBootstrapped) return;
+  appBootstrapped = true;
 
-initHeroSlideshow();
-initHeroAmbientScrollFade();
-initWordmarkSheen();
-initHeroTypewriter();
-initHeroExploreBtn();
-initNavController();
-initContactRipples();
-initContactTabs();
-buildFilterBar();
-renderGallery();
-initTouchScrollFocusAmbient();
-initMasterScrollLoop();
+  // Ignore vertical-only resizes caused by mobile browser address bar collapsing/expanding
+  window.addEventListener("resize", () => {
+    if (window.innerWidth === lastViewportWidth) return;
+    lastViewportWidth = window.innerWidth;
+    syncAllDroplets();
+  });
+
+  window.addEventListener("orientationchange", () => {
+    setTimeout(() => {
+      lastViewportWidth = window.innerWidth;
+      syncAllDroplets();
+    }, 120);
+  });
+
+  window.addEventListener("load", () => {
+    runPostLayoutSync({ restoreHash: false });
+  });
+
+  document.getElementById("year").textContent = new Date().getFullYear();
+
+  initHeroSlideshow();
+  initHeroAmbientScrollFade();
+  initWordmarkSheen();
+  initHeroTypewriter();
+  initHeroExploreBtn();
+  initNavController();
+  initContactRipples();
+  initContactTabs();
+  buildFilterBar();
+  renderGallery();
+  initTouchScrollFocusAmbient();
+  initMasterScrollLoop();
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      runPostLayoutSync({ restoreHash: true });
+    });
+  } else {
+    requestAnimationFrame(() => runPostLayoutSync({ restoreHash: true }));
+  }
+}
+
+bootstrapPortfolio();

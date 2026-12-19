@@ -1326,12 +1326,11 @@ button {
 }
 
 /* Wrapper slot holds both the localized ambient aura (behind) and the card (front) */
-/* Aspect ratio & contain-intrinsic-size come from each photo's true natural dimensions */
+/* Exact natural aspect-ratio locks scrollbar height from frame 1 (no content-visibility snapping) */
 .photo-slot {
   position: relative;
   width: 100%;
   contain: layout style;
-  content-visibility: auto;
   overflow: visible;
 }
 
@@ -1377,7 +1376,6 @@ button {
 
 .photo-slot.is-ambient-active {
   z-index: 4;
-  content-visibility: visible;
   overflow: visible;
 }
 
@@ -2231,4 +2229,61 @@ button {
   .ambient-orb {
     filter: blur(56px);
   }
+}
+
+/* ==========================================================================
+   11. TEMPORARY MOBILE ISOLATION FLAGS (?test=...)
+   Zero visual impact when ?test= is absent from the URL.
+   ========================================================================== */
+html.test-no-backdrop .liquid-glass,
+html.test-no-backdrop .liquid-glass-chip,
+html.test-no-backdrop .lightbox,
+html.test-no-backdrop .hero-explore-btn,
+html.test-no-backdrop .supports-refraction .navbar.liquid-glass,
+html.test-no-backdrop .supports-refraction .filter-shell.liquid-glass,
+html.test-no-backdrop .supports-refraction .hero-explore-btn.liquid-glass {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.test-no-backdrop .liquid-glass {
+  background: rgba(16, 20, 28, 0.86) !important;
+}
+
+html.test-no-svg .svg-filters {
+  display: none !important;
+}
+
+html.test-no-svg .supports-refraction .navbar.liquid-glass,
+html.test-no-svg .supports-refraction .filter-shell.liquid-glass,
+html.test-no-svg .supports-refraction .hero-explore-btn.liquid-glass {
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+}
+
+html.test-no-mask .filter-shell,
+html.test-no-mask .gallery-grid.is-wiping-out,
+html.test-no-mask .gallery-grid.is-wiping-in,
+html.test-no-mask .gallery-count-mask.is-count-wiping-out,
+html.test-no-mask .gallery-count-mask.is-count-wiping-in {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+
+html.test-no-glow .photo-aura,
+html.test-no-glow .photo-rim,
+html.test-no-glow .ambient-wash,
+html.test-no-glow .hero-ambient-bg,
+html.test-no-glow .about-aura {
+  display: none !important;
+}
+
+html.test-no-canvas .contact-ripple-canvas {
+  display: none !important;
+}
+
+html.test-no-hero-anim .hero-slide,
+html.test-no-hero-anim .hero-ambient-layer {
+  animation: none !important;
+  transition: none !important;
 }
