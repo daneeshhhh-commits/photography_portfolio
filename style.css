@@ -643,6 +643,10 @@ button {
   animation: cursorBlink 0.95s step-end infinite;
 }
 
+.typewriter-cursor.is-paused {
+  animation-play-state: paused;
+}
+
 @keyframes cursorBlink {
   50% { opacity: 0; }
 }

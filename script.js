@@ -120,13 +120,16 @@ function getHeroPhotoPool() {
   return sharedHeroPool.length > 0 ? sharedHeroPool : photoList;
 }
 
+let isHeroInView = true;
+let onHeroVisibilityChange = null;
+let cachedAmbientFadeOutMs = 850;
+
 function initHeroSlideshow() {
   if (!heroSlideA || !heroSlideB || photoList.length === 0) return;
 
   let heroPhotos = getHeroPhotoPool();
   let currentHeroIndex = 0;
   let activeSlideKey = "a";
-  let isHeroInView = true;
 
   const mobileHeroQuery = window.matchMedia("(max-width: 768px)");
 
@@ -139,7 +142,7 @@ function initHeroSlideshow() {
   }
 
   function getHeroAmbientSrc(photo) {
-    // Heavily blurred backdrop looks identical with the ultra-tiny 64px glow thumbnail
+    // Heavily blurred backdrop looks identical with the ultra-tiny pre-blurred glow asset
     return getVariantSrc(photo.src, "glow") || getSafeSrc(photo.src, photo.category);
   }
 
@@ -147,6 +150,7 @@ function initHeroSlideshow() {
     const paused = !isHeroInView || document.hidden;
     heroSlideA.classList.toggle("is-paused", paused);
     heroSlideB.classList.toggle("is-paused", paused);
+    onHeroVisibilityChange?.(paused);
   }
 
   if (heroSection && "IntersectionObserver" in window) {
@@ -274,7 +278,7 @@ function initMasterScrollLoop() {
     lastFrameTime = now;
 
     onScrollHeroAmbient?.(scrollY);
-    onScrollNavSpy?.(scrollY);
+    onScrollNavSpy?.(scrollY, velocityPxPerMs);
     onScrollTouchFocus?.(velocityPxPerMs);
   }
 
@@ -347,84 +351,102 @@ function activatePageAmbientWash(imageSrc) {
   activeWashKey = activeWashKey === "a" ? "b" : "a";
 }
 
+// Single reusable .photo-rim node moved cleanly only after scroll settles or on desktop hover
+let sharedRimImg = null;
+let activeRimSlot = null;
+let rimCleanupTimer = null;
+
+function getSharedRimImg() {
+  if (!sharedRimImg) {
+    sharedRimImg = document.createElement("img");
+    sharedRimImg.className = "photo-rim";
+    sharedRimImg.alt = "";
+    sharedRimImg.setAttribute("aria-hidden", "true");
+    sharedRimImg.decoding = "async";
+    sharedRimImg.addEventListener("error", () => {
+      const fullSrc = sharedRimImg.dataset.fullSrc;
+      if (fullSrc && sharedRimImg.src !== fullSrc) {
+        sharedRimImg.src = fullSrc;
+      }
+    });
+  }
+  return sharedRimImg;
+}
+
 function clearAllAmbientLighting() {
+  if (rimCleanupTimer) {
+    clearTimeout(rimCleanupTimer);
+    rimCleanupTimer = null;
+  }
   galleryGrid
     .querySelectorAll(".photo-slot.is-ambient-active, .photo-slot.is-rim-leaving")
-    .forEach((slot) => deactivateCardAmbient(slot, { immediate: true }));
+    .forEach((slot) => slot.classList.remove("is-ambient-active", "is-settled-focus", "is-rim-leaving"));
+  activeRimSlot = null;
 
   if (ambientWashA) ambientWashA.classList.remove("is-visible");
   if (ambientWashB) ambientWashB.classList.remove("is-visible");
 }
 
-// Lazy mount/remove .photo-rim so idle gallery cards hold zero extra <img> elements or live blur filters
-const rimCleanupTimers = new WeakMap();
-
 function activateCardAmbient(slot) {
   if (!slot) return;
-  const pendingTimer = rimCleanupTimers.get(slot);
-  if (pendingTimer) {
-    clearTimeout(pendingTimer);
-    rimCleanupTimers.delete(slot);
+  if (rimCleanupTimer) {
+    clearTimeout(rimCleanupTimer);
+    rimCleanupTimer = null;
+  }
+
+  if (activeRimSlot && activeRimSlot !== slot) {
+    activeRimSlot.classList.remove("is-ambient-active", "is-settled-focus", "is-rim-leaving");
   }
   slot.classList.remove("is-rim-leaving");
 
   const card = slot.querySelector(".photo-card");
-  if (card && !card.querySelector(".photo-rim")) {
-    const rimSrc = slot.dataset.rimSrc;
-    const fullSrc = slot.dataset.fullSrc;
-    if (rimSrc) {
-      const rimImg = document.createElement("img");
-      rimImg.className = "photo-rim";
-      rimImg.src = rimSrc;
-      rimImg.alt = "";
-      rimImg.setAttribute("aria-hidden", "true");
-      rimImg.decoding = "async";
-      rimImg.addEventListener(
-        "error",
-        () => {
-          if (fullSrc && rimImg.src !== fullSrc) rimImg.src = fullSrc;
-        },
-        { once: true }
-      );
-      card.insertBefore(rimImg, card.firstChild);
+  const rimSrc = slot.dataset.rimSrc;
+  const fullSrc = slot.dataset.fullSrc;
+  if (card && rimSrc) {
+    const rim = getSharedRimImg();
+    rim.dataset.fullSrc = fullSrc || "";
+    if (rim.dataset.src !== rimSrc) {
+      rim.dataset.src = rimSrc;
+      rim.src = rimSrc;
+    }
+    if (rim.parentNode !== card) {
+      card.insertBefore(rim, card.firstChild);
     }
   }
 
+  activeRimSlot = slot;
   slot.classList.add("is-ambient-active");
 }
 
 function deactivateCardAmbient(slot, { immediate = false } = {}) {
   if (!slot) return;
-  const pendingTimer = rimCleanupTimers.get(slot);
-  if (pendingTimer) {
-    clearTimeout(pendingTimer);
-    rimCleanupTimers.delete(slot);
-  }
-
   slot.classList.remove("is-ambient-active", "is-settled-focus");
 
-  const rimImg = slot.querySelector(".photo-rim");
-  if (!rimImg) {
+  if (slot !== activeRimSlot) {
     slot.classList.remove("is-rim-leaving");
     return;
+  }
+
+  if (rimCleanupTimer) {
+    clearTimeout(rimCleanupTimer);
+    rimCleanupTimer = null;
   }
 
   if (immediate) {
     slot.classList.remove("is-rim-leaving");
-    rimImg.remove();
+    activeRimSlot = null;
     return;
   }
 
+  // Pure CSS opacity fade out using cached startup duration (zero getComputedStyle / DOM removal mid-scroll)
   slot.classList.add("is-rim-leaving");
-  const fadeOutMs = parseCssDurationMs("--ambient-fade-out", 850);
-  const timer = setTimeout(() => {
-    rimCleanupTimers.delete(slot);
+  rimCleanupTimer = setTimeout(() => {
+    rimCleanupTimer = null;
     if (!slot.classList.contains("is-ambient-active")) {
       slot.classList.remove("is-rim-leaving");
-      slot.querySelector(".photo-rim")?.remove();
+      if (activeRimSlot === slot) activeRimSlot = null;
     }
-  }, fadeOutMs + 60);
-  rimCleanupTimers.set(slot, timer);
+  }, cachedAmbientFadeOutMs + 60);
 }
 
 /* ==========================================================================
@@ -510,17 +532,39 @@ class LiquidGlassPill {
     this.lastFrameTime = 0;
     this.shellRect = null;
     this.itemRects = new Map();
+    this.itemBoxes = new Map();
+    this.dropletBaseW = 0;
+    this.dropletBaseH = 0;
 
     this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.bindEvents();
   }
 
-  // Cache shell & tab rects so pointermove never forces synchronous layout reads
+  // Cache shell rects and item { x, y, w, h } boxes so pointermove and scroll-spy never force reflow
   refreshMetrics() {
     this.shellRect = this.shell.getBoundingClientRect();
     this.itemRects.clear();
+    this.itemBoxes.clear();
+    const originLeft = this.shellRect.left + this.shell.clientLeft - this.shell.scrollLeft;
+    const originTop = this.shellRect.top + this.shell.clientTop - this.shell.scrollTop;
     for (const item of this.getItems()) {
-      this.itemRects.set(item, item.getBoundingClientRect());
+      const rect = item.getBoundingClientRect();
+      this.itemRects.set(item, rect);
+      this.itemBoxes.set(item, {
+        x: rect.left - originLeft,
+        y: rect.top - originTop,
+        w: rect.width,
+        h: rect.height,
+      });
+    }
+  }
+
+  setDropletBaseSize(w, h) {
+    if (w > 0 && h > 0 && (w !== this.dropletBaseW || h !== this.dropletBaseH)) {
+      this.dropletBaseW = w;
+      this.dropletBaseH = h;
+      this.droplet.style.width = `${w}px`;
+      this.droplet.style.height = `${h}px`;
     }
   }
 
@@ -550,7 +594,7 @@ class LiquidGlassPill {
 
   scrollItemIntoView(item, instant = false) {
     if (!this.isScrollable() || !item) return;
-    const box = this.measureItem(item);
+    const box = this.itemBoxes.get(item) || this.measureItem(item);
     const targetScrollLeft = Math.max(0, box.x - (this.shell.clientWidth - box.w) / 2);
     this.shell.scrollTo({
       left: targetScrollLeft,
@@ -621,17 +665,22 @@ class LiquidGlassPill {
     });
   }
 
-  // Moves the active glass droplet to `item` (instant = true skips spring overshoot)
-  setActive(item, { instant = false } = {}) {
+  // Moves the active glass droplet to `item` (useCache avoids getBoundingClientRect during scroll-spy)
+  setActive(item, { instant = false, useCache = false } = {}) {
     if (!item || !this.droplet) return;
 
     this.activeItem = item;
     this.previewItem = item;
     this.setItemClasses(item);
 
-    const box = this.measureItem(item);
+    const box = (useCache && this.itemBoxes.get(item)) || this.measureItem(item);
     this.target = { ...box };
     this.scrollItemIntoView(item, instant);
+
+    // Set base layout dimensions once per target change; animate morph purely via GPU transform
+    if (this.dropletBaseW === 0 || instant || this.isReducedMotion() || this.state.w === 0) {
+      this.setDropletBaseSize(box.w, box.h);
+    }
 
     if (instant || this.isReducedMotion() || this.state.w === 0) {
       this.state.x = box.x;
@@ -650,6 +699,7 @@ class LiquidGlassPill {
       return;
     }
 
+    this.setDropletBaseSize(box.w, box.h);
     this.startSpringLoop();
   }
 
@@ -657,15 +707,21 @@ class LiquidGlassPill {
     this.refreshMetrics();
     const targetItem = this.activeItem || this.getItems().find((el) => el.classList.contains(this.activeClass));
     if (targetItem) {
-      this.setActive(targetItem, { instant: true });
+      this.setActive(targetItem, { instant: true, useCache: true });
     }
   }
 
   renderDroplet() {
     const { x, y, w, h, sx, sy } = this.state;
-    this.droplet.style.width = `${w}px`;
-    this.droplet.style.height = `${h}px`;
-    this.droplet.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${sx}, ${sy})`;
+    const baseW = this.dropletBaseW || this.target.w || w;
+    const baseH = this.dropletBaseH || this.target.h || h;
+    if (baseW <= 0 || baseH <= 0) return;
+    // GPU-only translate + scale morph centered on the spring box (zero per-frame width/height reflows)
+    const tx = x + (w - baseW) * 0.5;
+    const ty = y + (h - baseH) * 0.5;
+    const finalSx = sx * (w / baseW);
+    const finalSy = sy * (h / baseH);
+    this.droplet.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${finalSx}, ${finalSy})`;
   }
 
   startSpringLoop() {
@@ -1036,26 +1092,6 @@ function scheduleMasonryRelayout() {
   });
 }
 
-// Pre-decode gallery images 600px before entering the viewport so scrolling stays stutter-free
-const decodedGalleryImages = new WeakSet();
-const preDecodeObserver =
-  "IntersectionObserver" in window
-    ? new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            const img = entry.target;
-            preDecodeObserver.unobserve(img);
-            if (!decodedGalleryImages.has(img) && typeof img.decode === "function") {
-              decodedGalleryImages.add(img);
-              img.decode().catch(() => {});
-            }
-          }
-        },
-        { rootMargin: "600px 0px" }
-      )
-    : null;
-
 function getOrCreateCardSlot(photo) {
   const cached = cardCache.get(photo.src);
   if (cached) return cached;
@@ -1063,9 +1099,10 @@ function getOrCreateCardSlot(photo) {
   const fullSrc = getSafeSrc(photo.src, photo.category);
   const gridSrc = getVariantSrc(photo.src, "grid") || fullSrc;
   const glowSrc = getVariantSrc(photo.src, "glow") || gridSrc;
-  const gridW = getGridWidth(photo);
-  const initialRatio =
-    photo.w && photo.h ? photo.w / photo.h : INITIAL_ASPECT_RATIOS[photo.src] || 1.333;
+  const hasExplicitDims = Boolean(photo.w && photo.h);
+  const initialRatio = hasExplicitDims
+    ? photo.w / photo.h
+    : INITIAL_ASPECT_RATIOS[photo.src] || 1.333;
 
   // Outer slot holds the pre-blurred glow backdrop (behind) + crisp card (front)
   const slot = document.createElement("div");
@@ -1074,8 +1111,9 @@ function getOrCreateCardSlot(photo) {
   slot.dataset.glowSrc = glowSrc;
   slot.dataset.rimSrc = gridSrc;
   slot.dataset.fullSrc = fullSrc;
-  slot.style.aspectRatio =
-    photo.w && photo.h ? `${photo.w} / ${photo.h}` : String(initialRatio);
+  slot.style.aspectRatio = hasExplicitDims
+    ? `${photo.w} / ${photo.h}`
+    : String(initialRatio);
 
   // Pre-blurred ~160px ambient glow asset (~2 KB, zero live CSS blur filter)
   const auraImg = document.createElement("img");
@@ -1098,21 +1136,18 @@ function getOrCreateCardSlot(photo) {
   card.className = "photo-card";
   card.setAttribute("aria-label", `Open ${photo.category} photograph in lightbox`);
 
-  // Crisp unblurred photo frame using responsive srcset (grid copy on cards, full-res in lightbox)
+  // Crisp gallery card always uses lightweight /images/grid/ copy (no srcset bypass on 3x DPR phones)
+  // Full-resolution photo stays in data-full-src / photo.src strictly for lightbox & EXIF reading
   const media = document.createElement("div");
   media.className = "photo-media";
 
   const img = document.createElement("img");
   img.src = gridSrc;
-  if (photo.w && photo.h && gridSrc !== fullSrc && gridW < photo.w) {
-    img.srcset = `${gridSrc} ${gridW}w, ${fullSrc} ${photo.w}w`;
-    img.sizes = "(max-width: 768px) 92vw, (min-width: 1440px) 23vw, 31vw";
-  }
   img.dataset.fullSrc = fullSrc;
   img.alt = `${photo.category} photograph`;
   img.decoding = "async";
   img.loading = "lazy";
-  if (photo.w && photo.h) {
+  if (hasExplicitDims) {
     img.width = photo.w;
     img.height = photo.h;
   }
@@ -1126,32 +1161,32 @@ function getOrCreateCardSlot(photo) {
         slot.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
         img.width = img.naturalWidth;
         img.height = img.naturalHeight;
-        scheduleMasonryRelayout();
+        // Never tear down / rebuild masonry DOM mid-scroll on 1-column mobile or when w/h already locked ratio
+        if (getMasonryColumnCount() > 1 && !hasExplicitDims && Math.abs(trueRatio - prevRatio) > 0.05) {
+          scheduleMasonryRelayout();
+        }
       }
     }
   });
 
   img.addEventListener("error", () => {
     // Graceful fallback: if grid variant is missing for a newly added photo, load full-res directly
-    if (img.srcset || img.getAttribute("src") === gridSrc) {
-      img.removeAttribute("srcset");
-      img.removeAttribute("sizes");
-      if (gridSrc !== fullSrc) {
-        img.src = fullSrc;
-        return;
-      }
+    if (img.getAttribute("src") === gridSrc && gridSrc !== fullSrc) {
+      img.src = fullSrc;
+      return;
     }
     const fallback = createFallbackSvg(photo.category);
     img.src = fallback;
     auraImg.src = fallback;
-    const activeRim = card.querySelector(".photo-rim");
-    if (activeRim) activeRim.src = fallback;
+    if (activeRimSlot === slot && sharedRimImg) {
+      sharedRimImg.src = fallback;
+    }
   });
 
   media.appendChild(img);
   card.append(media);
 
-  // Trigger adaptive ambient glow + lazy rim on pointer hover (mouse/pen)
+  // Trigger adaptive ambient glow + shared rim on desktop pointer hover (mouse/pen)
   card.addEventListener("pointerenter", (event) => {
     if (event.pointerType === "touch") return;
     activateCardAmbient(slot);
@@ -1173,7 +1208,6 @@ function getOrCreateCardSlot(photo) {
   });
 
   slot.append(auraImg, card);
-  preDecodeObserver?.observe(img);
   cardCache.set(photo.src, slot);
   return slot;
 }
@@ -1406,17 +1440,18 @@ let refreshTouchScrollFocus = null;
 function initTouchScrollFocusAmbient() {
   const touchOnlyQuery = window.matchMedia("(hover: none)");
   const visibleSlots = new Set();
-  const TOUCH_FOCUS_SETTLE_MS = 130;
+  const TOUCH_FOCUS_SETTLE_MS = 220;
   const TOUCH_SCALE_SETTLE_MS = 200;
   let slotObserver = null;
   let focusSettleTimer = null;
   let scaleSettleTimer = null;
   let activeFocusSlot = null;
 
-  function clearActiveFocusSlot() {
+  function fadeOutActiveFocusDuringScroll() {
     clearTimeout(scaleSettleTimer);
     scaleSettleTimer = null;
     if (activeFocusSlot) {
+      // Pure CSS opacity fade — zero DOM insertion/removal or getComputedStyle mid-scroll
       deactivateCardAmbient(activeFocusSlot);
       activeFocusSlot = null;
     }
@@ -1468,11 +1503,6 @@ function initTouchScrollFocusAmbient() {
       const glowSrc = bestSlot.dataset.glowSrc;
       if (glowSrc) {
         activatePageAmbientWash(glowSrc);
-      } else {
-        const imgEl = bestSlot.querySelector(".photo-media img");
-        if (imgEl) {
-          activatePageAmbientWash(imgEl.currentSrc || imgEl.src);
-        }
       }
       // Subtle image scale strictly after scroll has settled >180ms to avoid tile re-rasterization
       scaleSettleTimer = setTimeout(() => {
@@ -1486,15 +1516,15 @@ function initTouchScrollFocusAmbient() {
     }
   }
 
-  function scheduleTouchFocusSettle(velocityPxPerMs = 0) {
+  function scheduleTouchFocusSettle() {
     if (!touchOnlyQuery.matches) return;
 
-    clearTimeout(scaleSettleTimer);
-    activeFocusSlot?.classList.remove("is-settled-focus");
-
-    // During fast/abrupt flings, drop trailing halo immediately and wait until scroll settles
-    if (velocityPxPerMs > 1.25 && activeFocusSlot) {
-      clearActiveFocusSlot();
+    // Drop active glow cleanly via CSS opacity fade during active scroll and wait 220ms idle
+    if (activeFocusSlot) {
+      fadeOutActiveFocusDuringScroll();
+    } else {
+      clearTimeout(scaleSettleTimer);
+      scaleSettleTimer = null;
     }
 
     clearTimeout(focusSettleTimer);
@@ -1503,6 +1533,7 @@ function initTouchScrollFocusAmbient() {
 
   function observeCurrentSlots() {
     clearTimeout(focusSettleTimer);
+    clearTimeout(scaleSettleTimer);
     visibleSlots.clear();
     activeFocusSlot = null;
 
@@ -1512,25 +1543,23 @@ function initTouchScrollFocusAmbient() {
 
     if (!touchOnlyQuery.matches || !("IntersectionObserver" in window)) return;
 
+    // Maintain visibleSlots set ONLY (threshold: 0, zero mid-fling focus work on crossings)
     slotObserver = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
           if (entry.isIntersecting) {
             visibleSlots.add(entry.target);
           } else {
             visibleSlots.delete(entry.target);
-            if (entry.target === activeFocusSlot) {
-              clearActiveFocusSlot();
-            }
           }
-        });
-        scheduleTouchFocusSettle(0);
+        }
       },
-      { threshold: [0.15, 0.4, 0.7] }
+      { threshold: 0 }
     );
 
     galleryGrid.querySelectorAll(".photo-slot").forEach((slot) => slotObserver.observe(slot));
-    scheduleTouchFocusSettle(0);
+    focusSettleTimer = setTimeout(evaluateCenteredSlot, TOUCH_FOCUS_SETTLE_MS);
   }
 
   refreshTouchScrollFocus = observeCurrentSlots;
@@ -1776,6 +1805,8 @@ function initWordmarkSheen() {
 function initHeroTypewriter() {
   if (!heroTypewriter || HERO_TAGLINES.length === 0) return;
 
+  const typewriterCursor = document.querySelector(".typewriter-cursor");
+
   // Show a static phrase when reduced motion is preferred
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     heroTypewriter.textContent = HERO_TAGLINES[0];
@@ -1785,37 +1816,66 @@ function initHeroTypewriter() {
   let phraseIndex = 0;
   let charIndex = HERO_TAGLINES[0].length;
   let isDeleting = false;
+  let typewriterTimer = null;
+  let isPaused = !isHeroInView || document.hidden;
 
   heroTypewriter.textContent = HERO_TAGLINES[0];
+  typewriterCursor?.classList.toggle("is-paused", isPaused);
+
+  function scheduleNext(delayMs) {
+    clearTimeout(typewriterTimer);
+    typewriterTimer = null;
+    if (isPaused) return;
+    typewriterTimer = setTimeout(tick, delayMs);
+  }
 
   function tick() {
+    typewriterTimer = null;
+    if (isPaused) return;
+
     const currentPhrase = HERO_TAGLINES[phraseIndex];
 
     if (!isDeleting) {
       if (charIndex < currentPhrase.length) {
         charIndex += 1;
         heroTypewriter.textContent = currentPhrase.slice(0, charIndex);
-        setTimeout(tick, TYPEWRITER_TYPE_MS);
+        scheduleNext(TYPEWRITER_TYPE_MS);
       } else {
         isDeleting = true;
-        setTimeout(tick, TYPEWRITER_PAUSE_MS);
+        scheduleNext(TYPEWRITER_PAUSE_MS);
       }
     } else if (charIndex > 0) {
       charIndex -= 1;
       heroTypewriter.textContent = currentPhrase.slice(0, charIndex);
-      setTimeout(tick, TYPEWRITER_DELETE_MS);
+      scheduleNext(TYPEWRITER_DELETE_MS);
     } else {
       isDeleting = false;
       phraseIndex = (phraseIndex + 1) % HERO_TAGLINES.length;
-      setTimeout(tick, TYPEWRITER_GAP_MS);
+      scheduleNext(TYPEWRITER_GAP_MS);
     }
   }
 
-  // Start after pausing on the initial phrase
-  setTimeout(() => {
-    isDeleting = true;
-    tick();
-  }, TYPEWRITER_PAUSE_MS);
+  onHeroVisibilityChange = (paused) => {
+    if (paused === isPaused) return;
+    isPaused = paused;
+    typewriterCursor?.classList.toggle("is-paused", paused);
+    if (paused) {
+      clearTimeout(typewriterTimer);
+      typewriterTimer = null;
+    } else {
+      scheduleNext(TYPEWRITER_GAP_MS);
+    }
+  };
+
+  // Start after pausing on the initial phrase (if hero is visible)
+  if (!isPaused) {
+    typewriterTimer = setTimeout(() => {
+      typewriterTimer = null;
+      if (isPaused) return;
+      isDeleting = true;
+      tick();
+    }, TYPEWRITER_PAUSE_MS);
+  }
 }
 
 function initNavController() {
@@ -1858,6 +1918,8 @@ function initNavController() {
   let isScrollSpyLocked = false;
   let scrollSpyLockTimer = null;
   let suppressScrollSpyUntil = 0;
+  let navSpyDebounceTimer = null;
+  let pendingNavEntry = null;
 
   function releaseScrollSpyLock() {
     clearTimeout(scrollSpyLockTimer);
@@ -1874,6 +1936,10 @@ function initNavController() {
     activeClass: "is-active",
     useAriaPressed: false,
     onSelect: (linkEl) => {
+      clearTimeout(navSpyDebounceTimer);
+      navSpyDebounceTimer = null;
+      pendingNavEntry = null;
+
       const targetId = linkEl.getAttribute("href");
       const targetSection = targetId ? document.querySelector(targetId) : null;
       if (!targetSection) return;
@@ -1891,10 +1957,11 @@ function initNavController() {
     },
   });
 
-  // Position the nav droplet cleanly and cache initial section offsets
+  // Cache metrics, position the nav droplet cleanly, and cache initial section offsets
   requestAnimationFrame(() => {
+    navPill.refreshMetrics();
     const initialLink = navLinks.querySelector("a.is-active") || links[0];
-    navPill.setActive(initialLink, { instant: true });
+    navPill.setActive(initialLink, { instant: true, useCache: true });
     computeSectionCache();
   });
 
@@ -1926,7 +1993,7 @@ function initNavController() {
     return fallback;
   }
 
-  function updateActiveSectionFromScroll(scrollY = window.scrollY) {
+  function updateActiveSectionFromScroll(scrollY = window.scrollY, velocityPxPerMs = 0) {
     if (
       isScrollSpyLocked ||
       performance.now() < suppressScrollSpyUntil ||
@@ -1936,9 +2003,38 @@ function initNavController() {
     }
 
     const currentEntry = getActiveSectionEntry(scrollY);
-    if (currentEntry && currentEntry.link !== navPill.activeItem) {
-      navPill.setActive(currentEntry.link);
+    if (!currentEntry || currentEntry.link === navPill.activeItem) {
+      if (pendingNavEntry && currentEntry?.link === navPill.activeItem) {
+        clearTimeout(navSpyDebounceTimer);
+        navSpyDebounceTimer = null;
+        pendingNavEntry = null;
+      }
+      return;
     }
+
+    // Debounce rapid flick scrolls so one smooth spring glide fires instead of 4 back-to-back loops
+    if (velocityPxPerMs > 0.7) {
+      pendingNavEntry = currentEntry;
+      clearTimeout(navSpyDebounceTimer);
+      navSpyDebounceTimer = setTimeout(() => {
+        navSpyDebounceTimer = null;
+        if (
+          !isScrollSpyLocked &&
+          !navPill.isPressed &&
+          pendingNavEntry &&
+          pendingNavEntry.link !== navPill.activeItem
+        ) {
+          navPill.setActive(pendingNavEntry.link, { useCache: true });
+        }
+        pendingNavEntry = null;
+      }, 90);
+      return;
+    }
+
+    clearTimeout(navSpyDebounceTimer);
+    navSpyDebounceTimer = null;
+    pendingNavEntry = null;
+    navPill.setActive(currentEntry.link, { useCache: true });
   }
 
   onScrollNavSpy = updateActiveSectionFromScroll;
@@ -2372,6 +2468,9 @@ function runPostLayoutSync({ restoreHash = false } = {}) {
 function bootstrapPortfolio() {
   if (appBootstrapped) return;
   appBootstrapped = true;
+
+  // Cache --ambient-fade-out once at startup (never call getComputedStyle inside scroll/observer callbacks)
+  cachedAmbientFadeOutMs = parseCssDurationMs("--ambient-fade-out", 850);
 
   // Ignore vertical-only resizes caused by mobile browser address bar collapsing/expanding
   window.addEventListener("resize", () => {
