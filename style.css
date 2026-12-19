@@ -122,6 +122,7 @@ html {
   color-scheme: dark only;
   background-color: var(--bg-page);
   color: var(--text-primary);
+  overflow-x: hidden;
   overflow-x: clip;
   scrollbar-color: rgba(255, 255, 255, 0.22) var(--bg-page);
 }
@@ -132,8 +133,13 @@ body {
   font-family: var(--font-body);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
   overflow-x: clip;
   position: relative;
+}
+
+main {
+  touch-action: pan-y;
 }
 
 ::selection {
@@ -396,12 +402,7 @@ button {
   @supports (backdrop-filter: blur(10px) url(#liquid-glass-refraction)) {
     .supports-refraction .navbar.liquid-glass,
     .supports-refraction .filter-shell.liquid-glass,
-    .supports-refraction .hero-explore-btn.liquid-glass,
-    .supports-refraction .contact-pill-tab.liquid-glass,
-    .supports-refraction .lightbox-counter-pill.liquid-glass,
-    .supports-refraction .lightbox-icon-btn.liquid-glass,
-    .supports-refraction .lightbox-nav.liquid-glass,
-    .supports-refraction .lightbox-exif-pill.liquid-glass {
+    .supports-refraction .hero-explore-btn.liquid-glass {
       backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) url(#liquid-glass-refraction);
     }
   }
@@ -531,6 +532,11 @@ button {
 .hero-slide.is-drifting {
   animation: heroKenBurns var(--hero-drift-duration) ease-out forwards;
   will-change: transform, opacity;
+}
+
+.hero-slide.is-paused {
+  animation-play-state: paused;
+  will-change: auto;
 }
 
 @keyframes heroKenBurns {
@@ -996,6 +1002,7 @@ button {
    ========================================================================== */
 .gallery-section {
   padding-block: 4.5rem 5.5rem;
+  touch-action: pan-y;
 }
 
 .gallery-header {
@@ -1167,14 +1174,21 @@ button {
     inset 0 1px 1px rgba(255, 255, 255, 0.72),
     inset 0 -1px 2px rgba(255, 255, 255, 0.16),
     0 6px 20px rgba(0, 0, 0, 0.3);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   pointer-events: none;
   transform-origin: center center;
-  will-change: transform, width, height;
   transition: filter 0.2s ease, box-shadow 0.25s ease;
+}
+
+/* Activate GPU promotion strictly while dragging or animating the droplet spring */
+.glass-droplet.is-animating {
+  will-change: transform;
 }
 
 /* Subtle press swell & specular boost when dragging or pressing a tab */
 .glass-droplet.is-pressed {
+  will-change: transform;
   filter: brightness(1.12);
   box-shadow:
     inset 0 1px 2px rgba(255, 255, 255, 0.85),
@@ -1227,6 +1241,7 @@ button {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.5rem;
   align-items: start;
+  touch-action: pan-y;
 }
 
 @media (min-width: 1440px) {
@@ -1311,11 +1326,13 @@ button {
 }
 
 /* Wrapper slot holds both the localized ambient aura (behind) and the card (front) */
-/* Aspect ratio is set from each photo's true natural dimensions */
+/* Aspect ratio & contain-intrinsic-size come from each photo's true natural dimensions */
 .photo-slot {
   position: relative;
   width: 100%;
   contain: layout style;
+  content-visibility: auto;
+  overflow: visible;
 }
 
 /* Gentle diagonal wave stagger on incoming cards (no scale/pop) */
@@ -1360,6 +1377,8 @@ button {
 
 .photo-slot.is-ambient-active {
   z-index: 4;
+  content-visibility: visible;
+  overflow: visible;
 }
 
 /* Localized multi-color ambient mirror layer directly behind hovered/centered card */
@@ -1552,6 +1571,7 @@ button {
 .about-section,
 .contact-section {
   padding-block: 3rem;
+  touch-action: pan-y;
 }
 
 .about-panel {
@@ -1758,7 +1778,9 @@ button {
   gap: 0.9rem;
 }
 
-/* Interactive Apple Liquid Glass Email & Instagram Tabs */
+/* Interactive Apple Liquid Glass Email & Instagram Tabs
+   Single-pass compositing: real backdrop-filter lives on .contact-panel track,
+   so nested pills use crisp translucent pearl-white gradients & specular rims. */
 .contact-pill-tab {
   --pointer-x: 50%;
   --pointer-y: 30%;
@@ -1779,6 +1801,13 @@ button {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   transform: translate3d(var(--tab-tx), var(--tab-ty), 0) scale(var(--tab-scale));
   transition:
     transform 0.42s var(--spring-ease),
@@ -1884,6 +1913,17 @@ button {
 .lightbox.open {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* Avoid nested double-pass backdrop-filter inside the blurred full-screen lightbox */
+.lightbox .liquid-glass {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
 }
 
 .lightbox-topbar {
@@ -2010,10 +2050,16 @@ button {
     --wipe-duration: 380ms;
   }
 
-  .liquid-glass,
-  .supports-refraction .liquid-glass {
+  .liquid-glass:not(.contact-pill-tab),
+  .supports-refraction .liquid-glass:not(.contact-pill-tab) {
     backdrop-filter: blur(12px) saturate(var(--glass-saturate));
     -webkit-backdrop-filter: blur(12px) saturate(var(--glass-saturate));
+  }
+
+  .contact-panel .contact-pill-tab.liquid-glass,
+  .lightbox .liquid-glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .hero-explore-btn,
@@ -2167,10 +2213,11 @@ button {
   }
 }
 
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   :root {
     --glass-blur: 12px;
     --ambient-page-opacity: var(--mobile-ambient-opacity);
+    --ambient-page-blur: 44px;
   }
 
   .hero-ambient-layer {
@@ -2178,6 +2225,10 @@ button {
     width: 100%;
     height: 100%;
     transform: scale(1.06);
-    filter: blur(44px) saturate(var(--hero-ambient-saturate));
+    filter: blur(36px) saturate(var(--hero-ambient-saturate));
+  }
+
+  .ambient-orb {
+    filter: blur(56px);
   }
 }

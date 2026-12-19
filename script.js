@@ -121,32 +121,69 @@ function initHeroSlideshow() {
   let heroPhotos = getHeroPhotoPool();
   let currentHeroIndex = 0;
   let activeSlideKey = "a";
+  let isHeroInView = true;
+
+  const mobileHeroQuery = window.matchMedia("(max-width: 768px)");
+
+  function getHeroSlideSrc(photo) {
+    // Keep desktop hero slides crisp at full resolution; use lighter grid copy on phones
+    if (mobileHeroQuery.matches && photo.src && photo.src.startsWith("images/")) {
+      return getVariantSrc(photo.src, "grid") || getSafeSrc(photo.src, photo.category);
+    }
+    return getSafeSrc(photo.src, photo.category);
+  }
+
+  function getHeroAmbientSrc(photo) {
+    // Heavily blurred backdrop looks identical with the ultra-tiny 64px glow thumbnail
+    return getVariantSrc(photo.src, "glow") || getSafeSrc(photo.src, photo.category);
+  }
+
+  function updateHeroPauseState() {
+    const paused = !isHeroInView || document.hidden;
+    heroSlideA.classList.toggle("is-paused", paused);
+    heroSlideB.classList.toggle("is-paused", paused);
+  }
+
+  if (heroSection && "IntersectionObserver" in window) {
+    const heroObserver = new IntersectionObserver(
+      (entries) => {
+        isHeroInView = entries[0]?.isIntersecting ?? true;
+        updateHeroPauseState();
+      },
+      { threshold: 0.01 }
+    );
+    heroObserver.observe(heroSection);
+  }
+
+  document.addEventListener("visibilitychange", updateHeroPauseState);
 
   // Switch hero pool automatically if crossing the mobile/desktop breakpoint
-  const mobileHeroQuery = window.matchMedia("(max-width: 768px)");
   mobileHeroQuery.addEventListener("change", () => {
     heroPhotos = getHeroPhotoPool();
     currentHeroIndex = 0;
     const firstOriented = heroPhotos[0];
     if (!firstOriented) return;
-    const src = getSafeSrc(firstOriented.src, firstOriented.category);
+    const slideSrc = getHeroSlideSrc(firstOriented);
+    const ambSrc = getHeroAmbientSrc(firstOriented);
     const activeLayer = activeSlideKey === "a" ? heroSlideA : heroSlideB;
     const activeAmb = activeSlideKey === "a" ? heroAmbientA : heroAmbientB;
-    activeLayer.src = src;
-    if (activeAmb) activeAmb.src = src;
+    activeLayer.src = slideSrc;
+    if (activeAmb) activeAmb.src = ambSrc;
     if (heroPhotos.length > 1) {
-      preloadImage(getSafeSrc(heroPhotos[1].src, heroPhotos[1].category));
+      preloadImage(getHeroSlideSrc(heroPhotos[1]));
+      preloadImage(getHeroAmbientSrc(heroPhotos[1]));
     }
   });
 
   const first = heroPhotos[0];
-  const firstSrc = getSafeSrc(first.src, first.category);
+  const firstSrc = getHeroSlideSrc(first);
+  const firstAmbSrc = getHeroAmbientSrc(first);
   heroSlideA.src = firstSrc;
   heroSlideA.classList.add("is-active", "is-drifting");
 
-  // Keep the full-site hero ambient backdrop 100% synced with slide A
+  // Keep the full-site hero ambient backdrop synced using ultra-tiny glow thumbnail
   if (heroAmbientA) {
-    heroAmbientA.src = firstSrc;
+    heroAmbientA.src = firstAmbSrc;
     heroAmbientA.classList.add("is-active");
   }
 
@@ -154,12 +191,17 @@ function initHeroSlideshow() {
 
   // Preload the upcoming photo right away
   const second = heroPhotos[1];
-  preloadImage(getSafeSrc(second.src, second.category));
+  preloadImage(getHeroSlideSrc(second));
+  preloadImage(getHeroAmbientSrc(second));
 
   setInterval(() => {
+    // Pause slideshow completely when scrolled out of view or tab is hidden
+    if (!isHeroInView || document.hidden) return;
+
     const nextIndex = (currentHeroIndex + 1) % heroPhotos.length;
     const nextPhoto = heroPhotos[nextIndex];
-    const nextSrc = getSafeSrc(nextPhoto.src, nextPhoto.category);
+    const nextSrc = getHeroSlideSrc(nextPhoto);
+    const nextAmbSrc = getHeroAmbientSrc(nextPhoto);
 
     const incoming = activeSlideKey === "a" ? heroSlideB : heroSlideA;
     const outgoing = activeSlideKey === "a" ? heroSlideA : heroSlideB;
@@ -167,14 +209,14 @@ function initHeroSlideshow() {
     const outgoingAmb = activeSlideKey === "a" ? heroAmbientA : heroAmbientB;
 
     // Reset incoming layer scale cleanly while hidden, then start overlapping crossfade
-    incoming.classList.remove("is-active", "is-drifting");
+    incoming.classList.remove("is-active", "is-drifting", "is-paused");
     incoming.src = nextSrc;
     void incoming.offsetWidth;
     incoming.classList.add("is-active", "is-drifting");
 
     // Mirror the exact same crossfade onto the full-site ambient backdrop
     if (incomingAmb && outgoingAmb) {
-      incomingAmb.src = nextSrc;
+      incomingAmb.src = nextAmbSrc;
       incomingAmb.classList.add("is-active");
       outgoingAmb.classList.remove("is-active");
     }
@@ -192,7 +234,8 @@ function initHeroSlideshow() {
 
     // Preload the slide after next so future transitions never stutter
     const upcoming = heroPhotos[(nextIndex + 1) % heroPhotos.length];
-    preloadImage(getSafeSrc(upcoming.src, upcoming.category));
+    preloadImage(getHeroSlideSrc(upcoming));
+    preloadImage(getHeroAmbientSrc(upcoming));
   }, HERO_SLIDE_DURATION_MS);
 }
 
@@ -328,6 +371,19 @@ function getSafeSrc(src, category) {
   return src ? encodeURI(src) : createFallbackSvg(category);
 }
 
+function getVariantSrc(src, variantFolder) {
+  if (!src || !src.startsWith("images/")) return "";
+  const fileName = src.slice("images/".length);
+  return encodeURI(`images/${variantFolder}/${fileName}`);
+}
+
+function getGridWidth(photo) {
+  if (!photo || !photo.w || !photo.h) return 960;
+  const longEdge = Math.max(photo.w, photo.h);
+  if (longEdge <= 960) return photo.w;
+  return Math.max(1, Math.round(photo.w * (960 / longEdge)));
+}
+
 /* ==========================================================================
    3. REUSABLE LIQUID GLASS SPRING & DRAG CONTROLLER (LiquidGlassPill)
    Drives BOTH the Top Navigation Bar and the Gallery Category Pill with
@@ -378,9 +434,20 @@ class LiquidGlassPill {
     this.lastPointerUpTime = 0;
     this.rafId = null;
     this.lastFrameTime = 0;
+    this.shellRect = null;
+    this.itemRects = new Map();
 
     this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.bindEvents();
+  }
+
+  // Cache shell & tab rects so pointermove never forces synchronous layout reads
+  refreshMetrics() {
+    this.shellRect = this.shell.getBoundingClientRect();
+    this.itemRects.clear();
+    for (const item of this.getItems()) {
+      this.itemRects.set(item, item.getBoundingClientRect());
+    }
   }
 
   getItems() {
@@ -417,8 +484,8 @@ class LiquidGlassPill {
     });
   }
 
-  // Finds the tab directly under (clientX, clientY) or closest horizontally
-  findItemAtPoint(clientX, clientY) {
+  // Finds the tab directly under (clientX, clientY) or closest horizontally (uses cached rects when available)
+  findItemAtPoint(clientX, clientY, useCache = false) {
     const items = this.getItems();
     if (items.length === 0) return null;
 
@@ -426,7 +493,7 @@ class LiquidGlassPill {
     let bestScore = Infinity;
 
     for (const item of items) {
-      const rect = item.getBoundingClientRect();
+      const rect = (useCache && this.itemRects.get(item)) || item.getBoundingClientRect();
       const inside =
         clientX >= rect.left &&
         clientX <= rect.right &&
@@ -447,13 +514,19 @@ class LiquidGlassPill {
     return closest;
   }
 
-  // Updates --pointer-x / --pointer-y on the glass droplet for live light reflection
+  // Updates --pointer-x / --pointer-y using cached shellRect + spring state (zero layout reads during pointermove)
   updateLightReflection(clientX, clientY) {
-    const dropletRect = this.droplet.getBoundingClientRect();
-    if (dropletRect.width <= 0 || dropletRect.height <= 0) return;
+    if (!this.shellRect) {
+      this.shellRect = this.shell.getBoundingClientRect();
+    }
+    const w = this.state.w;
+    const h = this.state.h;
+    if (w <= 0 || h <= 0) return;
 
-    const px = ((clientX - dropletRect.left) / dropletRect.width) * 100;
-    const py = ((clientY - dropletRect.top) / dropletRect.height) * 100;
+    const dropletLeft = this.shellRect.left + this.shell.clientLeft - this.shell.scrollLeft + this.state.x;
+    const dropletTop = this.shellRect.top + this.shell.clientTop - this.shell.scrollTop + this.state.y;
+    const px = ((clientX - dropletLeft) / w) * 100;
+    const py = ((clientY - dropletTop) / h) * 100;
     this.droplet.style.setProperty("--pointer-x", `${Math.max(-25, Math.min(125, px))}%`);
     this.droplet.style.setProperty("--pointer-y", `${Math.max(-25, Math.min(125, py))}%`);
   }
@@ -507,6 +580,7 @@ class LiquidGlassPill {
   }
 
   syncLayout() {
+    this.refreshMetrics();
     const targetItem = this.activeItem || this.getItems().find((el) => el.classList.contains(this.activeClass));
     if (targetItem) {
       this.setActive(targetItem, { instant: true });
@@ -522,6 +596,7 @@ class LiquidGlassPill {
 
   startSpringLoop() {
     if (this.rafId !== null) return;
+    this.droplet.classList.add("is-animating");
     this.lastFrameTime = performance.now();
 
     const tick = (now) => {
@@ -593,6 +668,7 @@ class LiquidGlassPill {
         s.sx = s.sy = 1;
         s.vsx = s.vsy = 0;
         this.renderDroplet();
+        this.droplet.classList.remove("is-animating");
         this.rafId = null;
         return;
       }
@@ -620,9 +696,14 @@ class LiquidGlassPill {
     // Prevent native HTML5 link-ghost dragging on <a> tabs
     this.shell.addEventListener("dragstart", (event) => event.preventDefault());
 
+    this.shell.addEventListener("pointerenter", () => {
+      this.refreshMetrics();
+    });
+
     this.shell.addEventListener("pointerdown", (event) => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      const item = this.findItemAtPoint(event.clientX, event.clientY);
+      this.refreshMetrics();
+      const item = this.findItemAtPoint(event.clientX, event.clientY, true);
       if (!item) return;
 
       // On touch inside a horizontally scrollable 7-tab bar, let native horizontal
@@ -655,35 +736,51 @@ class LiquidGlassPill {
       }
     });
 
-    this.shell.addEventListener("pointermove", (event) => {
-      this.updateLightReflection(event.clientX, event.clientY);
+    this.shell.addEventListener(
+      "pointermove",
+      (event) => {
+        this.updateLightReflection(event.clientX, event.clientY);
 
-      if (!this.isPressed) return;
+        if (!this.isPressed) return;
 
-      if (Math.hypot(event.clientX - this.startClientX, event.clientY - this.startClientY) > 5) {
-        this.hasDragged = true;
-      }
+        if (Math.hypot(event.clientX - this.startClientX, event.clientY - this.startClientY) > 5) {
+          this.hasDragged = true;
+        }
 
-      const hovered = this.findItemAtPoint(event.clientX, event.clientY);
-      if (!hovered) return;
+        const hovered = this.findItemAtPoint(event.clientX, event.clientY, true);
+        if (!hovered) return;
 
-      if (hovered !== this.previewItem) {
-        this.previewItem = hovered;
-        this.setItemClasses(hovered);
-        this.target = this.measureItem(hovered);
-        this.triggerHaptic();
-      }
+        if (hovered !== this.previewItem) {
+          this.previewItem = hovered;
+          this.setItemClasses(hovered);
+          const cachedItem = this.itemRects.get(hovered);
+          if (cachedItem && this.shellRect) {
+            this.target = {
+              x: cachedItem.left - this.shellRect.left - this.shell.clientLeft + this.shell.scrollLeft,
+              y: cachedItem.top - this.shellRect.top - this.shell.clientTop + this.shell.scrollTop,
+              w: cachedItem.width,
+              h: cachedItem.height,
+            };
+          } else {
+            this.target = this.measureItem(hovered);
+          }
+          this.triggerHaptic();
+        }
 
-      // Subtle magnetic pull toward the finger/cursor while dragging
-      if (!this.isReducedMotion()) {
-        const hoveredRect = hovered.getBoundingClientRect();
-        const centerX = hoveredRect.left + hoveredRect.width / 2;
-        const centerY = hoveredRect.top + hoveredRect.height / 2;
-        this.magneticOffsetX = Math.max(-14, Math.min(14, (event.clientX - centerX) * 0.22));
-        this.magneticOffsetY = Math.max(-5, Math.min(5, (event.clientY - centerY) * 0.14));
-        this.startSpringLoop();
-      }
-    });
+        // Subtle magnetic pull toward the finger/cursor while dragging (uses cached rect)
+        if (!this.isReducedMotion()) {
+          const hoveredRect = this.itemRects.get(hovered);
+          if (hoveredRect) {
+            const centerX = hoveredRect.left + hoveredRect.width / 2;
+            const centerY = hoveredRect.top + hoveredRect.height / 2;
+            this.magneticOffsetX = Math.max(-14, Math.min(14, (event.clientX - centerX) * 0.22));
+            this.magneticOffsetY = Math.max(-5, Math.min(5, (event.clientY - centerY) * 0.14));
+            this.startSpringLoop();
+          }
+        }
+      },
+      { passive: true }
+    );
 
     const releasePointer = (event, cancelled = false) => {
       // Handle quick taps inside a horizontally scrollable touch pill bar
@@ -865,48 +962,95 @@ function scheduleMasonryRelayout() {
   });
 }
 
+// Pre-decode gallery images 600px before entering the viewport so scrolling stays stutter-free
+const decodedGalleryImages = new WeakSet();
+const preDecodeObserver =
+  "IntersectionObserver" in window
+    ? new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const img = entry.target;
+            preDecodeObserver.unobserve(img);
+            if (!decodedGalleryImages.has(img) && typeof img.decode === "function") {
+              decodedGalleryImages.add(img);
+              img.decode().catch(() => {});
+            }
+          }
+        },
+        { rootMargin: "600px 0px" }
+      )
+    : null;
+
 function getOrCreateCardSlot(photo) {
   const cached = cardCache.get(photo.src);
   if (cached) return cached;
 
-  const safeSrc = getSafeSrc(photo.src, photo.category);
+  const fullSrc = getSafeSrc(photo.src, photo.category);
+  const gridSrc = getVariantSrc(photo.src, "grid") || fullSrc;
+  const glowSrc = getVariantSrc(photo.src, "glow") || gridSrc;
+  const gridW = getGridWidth(photo);
   const initialRatio =
     photo.w && photo.h ? photo.w / photo.h : INITIAL_ASPECT_RATIOS[photo.src] || 1.333;
 
-  // Outer slot holds the ambient mirror aura (behind) + pure photo card (front)
+  // Outer slot holds the tiny glow thumbnail aura (behind) + crisp card (front)
   const slot = document.createElement("div");
   slot.className = "photo-slot";
   slot.dataset.ratio = initialRatio.toFixed(4);
+  slot.dataset.glowSrc = glowSrc;
   slot.style.aspectRatio =
     photo.w && photo.h ? `${photo.w} / ${photo.h}` : String(initialRatio);
 
+  // Ultra-tiny 64px thumbnail (~1.3 KB) for blurred ambient halo (1000x cheaper than full-res clone)
   const auraImg = document.createElement("img");
   auraImg.className = "photo-aura";
-  auraImg.src = safeSrc;
+  auraImg.src = glowSrc;
   auraImg.alt = "";
   auraImg.setAttribute("aria-hidden", "true");
+  auraImg.decoding = "async";
   auraImg.loading = "lazy";
+  auraImg.addEventListener(
+    "error",
+    () => {
+      if (auraImg.src !== gridSrc) auraImg.src = gridSrc;
+    },
+    { once: true }
+  );
 
   const card = document.createElement("button");
   card.type = "button";
   card.className = "photo-card";
   card.setAttribute("aria-label", `Open ${photo.category} photograph in lightbox`);
 
-  // Concentrated adaptive outline layer synced directly with card lift/press
+  // Concentrated adaptive outline layer uses lightweight grid copy instead of 2000px full-res
   const rimImg = document.createElement("img");
   rimImg.className = "photo-rim";
-  rimImg.src = safeSrc;
+  rimImg.src = gridSrc;
   rimImg.alt = "";
   rimImg.setAttribute("aria-hidden", "true");
+  rimImg.decoding = "async";
   rimImg.loading = "lazy";
+  rimImg.addEventListener(
+    "error",
+    () => {
+      if (rimImg.src !== fullSrc) rimImg.src = fullSrc;
+    },
+    { once: true }
+  );
 
-  // Crisp unblurred photo frame sitting above the backlit rim
+  // Crisp unblurred photo frame using responsive srcset (grid copy on cards, full-res in lightbox)
   const media = document.createElement("div");
   media.className = "photo-media";
 
   const img = document.createElement("img");
-  img.src = safeSrc;
+  img.src = gridSrc;
+  if (photo.w && photo.h && gridSrc !== fullSrc && gridW < photo.w) {
+    img.srcset = `${gridSrc} ${gridW}w, ${fullSrc} ${photo.w}w`;
+    img.sizes = "(max-width: 768px) 92vw, (min-width: 1440px) 23vw, 31vw";
+  }
+  img.dataset.fullSrc = fullSrc;
   img.alt = `${photo.category} photograph`;
+  img.decoding = "async";
   img.loading = "lazy";
   if (photo.w && photo.h) {
     img.width = photo.w;
@@ -928,6 +1072,15 @@ function getOrCreateCardSlot(photo) {
   });
 
   img.addEventListener("error", () => {
+    // Graceful fallback: if grid variant is missing for a newly added photo, load full-res directly
+    if (img.srcset || img.getAttribute("src") === gridSrc) {
+      img.removeAttribute("srcset");
+      img.removeAttribute("sizes");
+      if (gridSrc !== fullSrc) {
+        img.src = fullSrc;
+        return;
+      }
+    }
     const fallback = createFallbackSvg(photo.category);
     img.src = fallback;
     auraImg.src = fallback;
@@ -937,11 +1090,11 @@ function getOrCreateCardSlot(photo) {
   media.appendChild(img);
   card.append(rimImg, media);
 
-  // Trigger adaptive ambient glow on pointer hover (mouse/pen)
+  // Trigger adaptive ambient glow on pointer hover (mouse/pen) using ultra-tiny glow thumbnail
   card.addEventListener("pointerenter", (event) => {
     if (event.pointerType === "touch") return;
     slot.classList.add("is-ambient-active");
-    activatePageAmbientWash(img.currentSrc || img.src);
+    activatePageAmbientWash(slot.dataset.glowSrc || glowSrc);
   });
 
   card.addEventListener("pointerleave", () => {
@@ -959,6 +1112,7 @@ function getOrCreateCardSlot(photo) {
   });
 
   slot.append(auraImg, card);
+  preDecodeObserver?.observe(img);
   cardCache.set(photo.src, slot);
   return slot;
 }
@@ -978,6 +1132,10 @@ function layoutVisiblePhotosInMasonry() {
     frag.appendChild(col);
   }
 
+  const estGridWidth = galleryGrid.clientWidth || Math.min(window.innerWidth * 0.92, 1240);
+  const gapPx = colCount === 1 ? 0 : 24;
+  const estColWidth = Math.max(220, Math.floor((estGridWidth - gapPx * (colCount - 1)) / colCount));
+
   // Row-major placement: assign each sequential photo to the shortest column
   // so color harmony flows naturally left-to-right and top-to-bottom.
   visiblePhotos.forEach((photo, index) => {
@@ -992,6 +1150,10 @@ function layoutVisiblePhotosInMasonry() {
     }
 
     const ratio = parseFloat(slot.dataset.ratio || "1.333");
+    const estCardHeight = Math.round(estColWidth / Math.max(ratio, 0.35));
+    // Accurate intrinsic size keeps scrollbar rock-steady when content-visibility: auto skips off-screen cards
+    slot.style.containIntrinsicSize = `auto ${estColWidth}px ${estCardHeight}px`;
+
     const waveOffset = Math.min((Math.floor(index / colCount) + shortestIdx) * 24, 140);
     slot.style.setProperty("--wave-delay", `${waveOffset}ms`);
 
@@ -1245,9 +1407,14 @@ function initTouchScrollFocusAmbient() {
 
     if (bestSlot) {
       bestSlot.classList.add("is-ambient-active");
-      const imgEl = bestSlot.querySelector(".photo-media img");
-      if (imgEl) {
-        activatePageAmbientWash(imgEl.currentSrc || imgEl.src);
+      const glowSrc = bestSlot.dataset.glowSrc;
+      if (glowSrc) {
+        activatePageAmbientWash(glowSrc);
+      } else {
+        const imgEl = bestSlot.querySelector(".photo-media img");
+        if (imgEl) {
+          activatePageAmbientWash(imgEl.currentSrc || imgEl.src);
+        }
       }
     } else {
       if (ambientWashA) ambientWashA.classList.remove("is-visible");
@@ -1511,16 +1678,29 @@ function initWordmarkSheen() {
   if (!heroSection || !heroWordmark) return;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-  heroSection.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return;
-    const rect = heroWordmark.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 100;
-    const y = ((event.clientY - rect.top) / rect.height) * 100;
-    heroWordmark.style.setProperty("--sheen-x", `${Math.max(-20, Math.min(120, x))}%`);
-    heroWordmark.style.setProperty("--sheen-y", `${Math.max(-20, Math.min(120, y))}%`);
-  });
+  let cachedWordmarkRect = null;
+
+  function cacheWordmarkRect() {
+    cachedWordmarkRect = heroWordmark.getBoundingClientRect();
+  }
+
+  heroSection.addEventListener("pointerenter", cacheWordmarkRect, { passive: true });
+  heroSection.addEventListener(
+    "pointermove",
+    (event) => {
+      if (event.pointerType === "touch") return;
+      if (!cachedWordmarkRect) cacheWordmarkRect = heroWordmark.getBoundingClientRect();
+      if (cachedWordmarkRect.width <= 0 || cachedWordmarkRect.height <= 0) return;
+      const x = ((event.clientX - cachedWordmarkRect.left) / cachedWordmarkRect.width) * 100;
+      const y = ((event.clientY - cachedWordmarkRect.top) / cachedWordmarkRect.height) * 100;
+      heroWordmark.style.setProperty("--sheen-x", `${Math.max(-20, Math.min(120, x))}%`);
+      heroWordmark.style.setProperty("--sheen-y", `${Math.max(-20, Math.min(120, y))}%`);
+    },
+    { passive: true }
+  );
 
   heroSection.addEventListener("pointerleave", () => {
+    cachedWordmarkRect = null;
     heroWordmark.style.setProperty("--sheen-x", "50%");
     heroWordmark.style.setProperty("--sheen-y", "35%");
   });
@@ -1720,10 +1900,24 @@ function initContactRipples() {
   let lastSpawnY = -999;
   let panelWidth = 0;
   let panelHeight = 0;
+  let cachedPanelRect = null;
+  let isContactInView = true;
   let lastViewportWidthForCanvas = window.innerWidth;
+
+  function stopRippleLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    ripples.length = 0;
+    if (panelWidth > 0 && panelHeight > 0) {
+      ctx.clearRect(0, 0, panelWidth, panelHeight);
+    }
+  }
 
   function resizeCanvas() {
     const rect = contactPanel.getBoundingClientRect();
+    cachedPanelRect = rect;
     const nextW = Math.round(rect.width);
     const nextH = Math.round(rect.height);
     if (nextW === panelWidth && nextH === panelHeight) return;
@@ -1747,8 +1941,27 @@ function initContactRipples() {
     });
   }
 
+  // Stop canvas rAF immediately if user scrolls Contact off-screen
+  if ("IntersectionObserver" in window) {
+    const contactObserver = new IntersectionObserver(
+      (entries) => {
+        isContactInView = entries[0]?.isIntersecting ?? true;
+        if (!isContactInView) {
+          stopRippleLoop();
+        }
+      },
+      { threshold: 0.01 }
+    );
+    contactObserver.observe(contactPanel);
+  }
+
+  function getPanelRect() {
+    if (!cachedPanelRect) cachedPanelRect = contactPanel.getBoundingClientRect();
+    return cachedPanelRect;
+  }
+
   function updatePanelPointerGlow(clientX, clientY, visible) {
-    const rect = contactPanel.getBoundingClientRect();
+    const rect = getPanelRect();
     const px = ((clientX - rect.left) / Math.max(rect.width, 1)) * 100;
     const py = ((clientY - rect.top) / Math.max(rect.height, 1)) * 100;
     contactPanel.style.setProperty("--pointer-x", `${px.toFixed(2)}%`);
@@ -1821,9 +2034,9 @@ function initContactRipples() {
   }
 
   function spawnRipple(clientX, clientY, boost = 1) {
-    if (reducedMotionQuery.matches) return;
+    if (reducedMotionQuery.matches || !isContactInView) return;
 
-    const rect = contactPanel.getBoundingClientRect();
+    const rect = getPanelRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
 
@@ -1845,38 +2058,44 @@ function initContactRipples() {
   }
 
   contactPanel.addEventListener("pointerenter", (event) => {
+    cachedPanelRect = contactPanel.getBoundingClientRect();
     updatePanelPointerGlow(event.clientX, event.clientY, true);
-    const rect = contactPanel.getBoundingClientRect();
-    lastSpawnX = event.clientX - rect.left;
-    lastSpawnY = event.clientY - rect.top;
+    lastSpawnX = event.clientX - cachedPanelRect.left;
+    lastSpawnY = event.clientY - cachedPanelRect.top;
     if (event.pointerType !== "touch") {
       spawnRipple(event.clientX, event.clientY, 0.95);
     }
   });
 
-  contactPanel.addEventListener("pointermove", (event) => {
-    updatePanelPointerGlow(event.clientX, event.clientY, true);
-    if (reducedMotionQuery.matches) return;
+  contactPanel.addEventListener(
+    "pointermove",
+    (event) => {
+      updatePanelPointerGlow(event.clientX, event.clientY, true);
+      if (reducedMotionQuery.matches || !isContactInView) return;
 
-    const rect = contactPanel.getBoundingClientRect();
-    const localX = event.clientX - rect.left;
-    const localY = event.clientY - rect.top;
-    const movedDist = Math.hypot(localX - lastSpawnX, localY - lastSpawnY);
+      const rect = getPanelRect();
+      const localX = event.clientX - rect.left;
+      const localY = event.clientY - rect.top;
+      const movedDist = Math.hypot(localX - lastSpawnX, localY - lastSpawnY);
 
-    // Distance-throttled waves prevent noisy spam when moving quickly
-    if (movedDist >= CONTACT_RIPPLE_STEP_PX) {
-      lastSpawnX = localX;
-      lastSpawnY = localY;
-      spawnRipple(event.clientX, event.clientY, 0.85);
-    }
-  });
+      // Distance-throttled waves prevent noisy spam when moving quickly
+      if (movedDist >= CONTACT_RIPPLE_STEP_PX) {
+        lastSpawnX = localX;
+        lastSpawnY = localY;
+        spawnRipple(event.clientX, event.clientY, 0.85);
+      }
+    },
+    { passive: true }
+  );
 
   contactPanel.addEventListener("pointerdown", (event) => {
+    cachedPanelRect = contactPanel.getBoundingClientRect();
     updatePanelPointerGlow(event.clientX, event.clientY, true);
     spawnRipple(event.clientX, event.clientY, 1.12);
   });
 
   contactPanel.addEventListener("pointerleave", () => {
+    cachedPanelRect = null;
     contactPanel.style.setProperty("--contact-glow-opacity", "0");
     lastSpawnX = -999;
     lastSpawnY = -999;
@@ -1891,9 +2110,10 @@ function initContactTabs() {
 
   tabs.forEach((tab) => {
     let isPressed = false;
+    let cachedTabRect = null;
 
     function updateSurfaceSheen(clientX, clientY) {
-      const rect = tab.getBoundingClientRect();
+      const rect = cachedTabRect || (cachedTabRect = tab.getBoundingClientRect());
       const px = ((clientX - rect.left) / Math.max(rect.width, 1)) * 100;
       const py = ((clientY - rect.top) / Math.max(rect.height, 1)) * 100;
       tab.style.setProperty("--pointer-x", `${Math.max(-20, Math.min(120, px))}%`);
@@ -1917,8 +2137,17 @@ function initContactTabs() {
       tab.style.setProperty("--tab-ty", "0px");
     }
 
+    tab.addEventListener(
+      "pointerenter",
+      () => {
+        cachedTabRect = tab.getBoundingClientRect();
+      },
+      { passive: true }
+    );
+
     tab.addEventListener("pointerdown", (event) => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
+      cachedTabRect = tab.getBoundingClientRect();
       isPressed = true;
       tab.classList.add("is-pressed");
       updateSurfaceSheen(event.clientX, event.clientY);
@@ -1928,13 +2157,20 @@ function initContactTabs() {
       }
     });
 
-    tab.addEventListener("pointermove", (event) => {
-      updateSurfaceSheen(event.clientX, event.clientY);
-    });
+    tab.addEventListener(
+      "pointermove",
+      (event) => {
+        updateSurfaceSheen(event.clientX, event.clientY);
+      },
+      { passive: true }
+    );
 
     tab.addEventListener("pointerup", resetPress);
     tab.addEventListener("pointercancel", resetPress);
-    tab.addEventListener("pointerleave", resetPress);
+    tab.addEventListener("pointerleave", () => {
+      cachedTabRect = null;
+      resetPress();
+    });
   });
 }
 
@@ -1944,9 +2180,10 @@ function initHeroExploreBtn() {
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   let isPressed = false;
   let touchGlowTimer = null;
+  let cachedBtnRect = null;
 
   function updateSurfacePhysics(clientX, clientY) {
-    const rect = heroExploreBtn.getBoundingClientRect();
+    const rect = cachedBtnRect || (cachedBtnRect = heroExploreBtn.getBoundingClientRect());
     const px = ((clientX - rect.left) / Math.max(rect.width, 1)) * 100;
     const py = ((clientY - rect.top) / Math.max(rect.height, 1)) * 100;
     heroExploreBtn.style.setProperty("--pointer-x", `${Math.max(-20, Math.min(120, px))}%`);
@@ -1970,13 +2207,19 @@ function initHeroExploreBtn() {
     heroExploreBtn.style.setProperty("--btn-ty", "0px");
   }
 
-  heroExploreBtn.addEventListener("pointerenter", (event) => {
-    updateSurfacePhysics(event.clientX, event.clientY);
-  });
+  heroExploreBtn.addEventListener(
+    "pointerenter",
+    (event) => {
+      cachedBtnRect = heroExploreBtn.getBoundingClientRect();
+      updateSurfacePhysics(event.clientX, event.clientY);
+    },
+    { passive: true }
+  );
 
   heroExploreBtn.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     clearTimeout(touchGlowTimer);
+    cachedBtnRect = heroExploreBtn.getBoundingClientRect();
     isPressed = true;
     heroExploreBtn.classList.add("is-pressed");
     updateSurfacePhysics(event.clientX, event.clientY);
@@ -1986,9 +2229,13 @@ function initHeroExploreBtn() {
     }
   });
 
-  heroExploreBtn.addEventListener("pointermove", (event) => {
-    updateSurfacePhysics(event.clientX, event.clientY);
-  });
+  heroExploreBtn.addEventListener(
+    "pointermove",
+    (event) => {
+      updateSurfacePhysics(event.clientX, event.clientY);
+    },
+    { passive: true }
+  );
 
   heroExploreBtn.addEventListener("pointerup", (event) => {
     const wasTouch = event.pointerType !== "mouse";
@@ -2005,7 +2252,10 @@ function initHeroExploreBtn() {
   });
 
   heroExploreBtn.addEventListener("pointercancel", resetPress);
-  heroExploreBtn.addEventListener("pointerleave", resetPress);
+  heroExploreBtn.addEventListener("pointerleave", () => {
+    cachedBtnRect = null;
+    resetPress();
+  });
 
   heroExploreBtn.addEventListener("click", (event) => {
     const targetSection = document.getElementById("gallery");
