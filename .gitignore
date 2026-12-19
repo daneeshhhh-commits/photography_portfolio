@@ -1,0 +1,3 @@
+# Keep full-resolution backup originals out of Git
+originals/
+_originals/

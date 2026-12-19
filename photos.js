@@ -1,96 +1,154 @@
 /* ==========================================================================
    PHOTO GALLERY DATA (photos.js)
    ==========================================================================
-   To add, remove, or edit photos in your portfolio, ONLY edit this file!
-   You do not need to touch index.html or script.js.
-
-   Each photo object supports:
-   - src:         Path to the image inside your images/ folder
-   - title:       Short title shown on hover and in the lightbox
-   - category:    Used automatically to build filter buttons (e.g. "Street", "Portraits", "Landscapes")
-   - description: Story or caption shown inside the full-screen lightbox
-   - exif:        (Optional) Camera, lens, or technique note shown subtly in the lightbox
+   Ordered by sequential color harmony (cool blues/teals -> greens ->
+   moody neutrals -> warm golds/oranges/reds), with Street at the bottom.
+   Each entry only needs:
+   - src:      Path to the image inside your images/ folder
+   - category: One of: "Street", "Creative", "Landscapes", "Wildlife", "Nature", "Automobile"
+   - hero:     (Optional) Set hero: true to include in the hero crossfade loop
    ========================================================================== */
 
 const PHOTOS = [
   {
-    src: "images/PM 1.jpg",
-    title: "Beauty Amidst Rush",
-    category: "Street",
-    description:
-      "A burst of yellow tarps and evening motion as a motorcyclist threads through a crowded flower market.",
-    exif: "Handheld · Natural Market Light",
+    src: "images/DSC00880.jpg",
+    category: "Nature",
+    hero: true,
   },
   {
-    src: "images/PM 3.jpg",
-    title: "Market Motion",
-    category: "Street",
-    description:
-      "Slowing down the shutter turns a busy market lane into overlapping ribbons of color and movement.",
-    exif: "Slow Shutter · Ambient Light",
+    src: "images/DSC01557.jpg",
+    category: "Landscapes",
+    hero: true,
   },
   {
-    src: "images/PM 4.jpg",
-    title: "Quiet Pause",
-    category: "Street",
-    description:
-      "A brief stillness at the edge of the market, catching soft side-light on a quiet afternoon.",
-    exif: "Candid Street · Natural Light",
+    src: "images/DSC06464.jpg",
+    category: "Automobile",
+  },
+  {
+    src: "images/DSC06408.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC01847.jpg",
+    category: "Landscapes",
+  },
+  {
+    src: "images/DSC06627-Enhanced-NR.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC00933.jpg",
+    category: "Nature",
+  },
+  {
+    src: "images/DSC06623-Enhanced-NR.jpg",
+    category: "Wildlife",
   },
   {
     src: "images/LE Portrait.jpg",
-    title: "Double Exposure Profile",
-    category: "Portraits",
-    description:
-      "A warm long-exposure portrait study blending two moments of stillness and movement into a single frame.",
-    exif: "Long Exposure · Low Light",
+    category: "Creative",
   },
   {
     src: "images/LE Portrait 2.jpg",
-    title: "Afterglow Portrait",
-    category: "Portraits",
-    description:
-      "Soft directional light and subtle camera movement create an atmospheric portrait study.",
-    exif: "Long Exposure · Warm Ambient",
+    category: "Creative",
+  },
+  {
+    src: "images/DSC06413.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC01546.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC02506.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC02512.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC02547.jpg",
+    category: "Creative",
+  },
+  {
+    src: "images/1000243245.jpeg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC01476.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/DSC01477.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/20261026_163857.jpeg",
+    category: "Landscapes",
+  },
+  {
+    src: "images/DSC06409.jpg",
+    category: "Wildlife",
+  },
+  {
+    src: "images/20261026_173942.jpeg",
+    category: "Landscapes",
+  },
+  {
+    src: "images/DSC01940 (1).jpg",
+    category: "Landscapes",
+  },
+  {
+    src: "images/20261026_164605.jpeg",
+    category: "Landscapes",
+    hero: true,
+  },
+  {
+    src: "images/DSC06400.jpg",
+    category: "Wildlife",
   },
   {
     src: "images/cover.jpg",
-    title: "Vintage Wheels — Mysore",
-    category: "Street",
-    description:
-      "Layered reflections and warm highlights surrounding a classic car study at Payana, Mysore.",
-    exif: "Payana, Mysore · Long Exposure",
+    category: "Automobile",
   },
   {
-    src: "images/cars.jpg",
-    title: "Impala Light Trails",
-    category: "Street",
-    description:
-      "A two-frame study pairing glowing light streaks across chrome with the classic rear silhouette of a Chevrolet Impala.",
-    exif: "Diptych · Light Trail Study",
+    src: "images/20260728_184343-1.jpeg",
+    category: "Landscapes",
   },
   {
-    src: "images/cars4.jpg",
-    title: "Classic Cockpit & Headlamps",
-    category: "Street",
-    description:
-      "Muted cool-toned study contrasting sweeping headlamp light trails with a vintage interior steering wheel.",
-    exif: "Diptych · Monochrome Teal",
+    src: "images/20260728_184012.jpeg",
+    category: "Landscapes",
+    hero: true,
   },
   {
-    src: "images/cars6.jpg",
-    title: "Jaguar in Motion",
-    category: "Street",
-    description:
-      "Three perspectives of classic British curves, metallic hood detail, and kinetic light streaks.",
-    exif: "Triptych · Long Exposure",
+    src: "images/DSC06495.jpg",
+    category: "Automobile",
   },
   {
-    src: "images/Untitled-2.jpg",
-    title: "Crimson Studies",
+    src: "images/DSC00916.jpg",
+    category: "Nature",
+    hero: true,
+  },
+  {
+    src: "images/DSC02495-Enhanced-NR.jpg",
     category: "Street",
-    description:
-      "Two crimson-tinted frames exploring speed, reflection, and dramatic museum lighting.",
-    exif: "Diptych · Crimson Grade",
+  },
+  {
+    src: "images/20260824_173022.jpeg",
+    category: "Street",
+  },
+  {
+    src: "images/PM 1.jpg",
+    category: "Street",
+  },
+  {
+    src: "images/PM 3.jpg",
+    category: "Street",
+  },
+  {
+    src: "images/PM 4.jpg",
+    category: "Street",
   },
 ];

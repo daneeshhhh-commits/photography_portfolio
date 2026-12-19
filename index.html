@@ -3,108 +3,240 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Your Name — Photography Portfolio</title>
+  <title>dnsh — Photography Portfolio</title>
 
   <!--
     Google Fonts (Customizable!):
-    To change fonts, replace this Google Fonts URL and update
-    --font-heading and --font-body inside the :root block of style.css.
+    - Outfit (500–800) for the "dnsh" Liquid Glass display wordmark
+    - Plus Jakarta Sans (400–600) for "pictures by", typing tagline, and nav tabs
+    Swap this link and update --font-display / --font-heading / --font-body in style.css :root.
   -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
 
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Sticky Top Navigation -->
-  <header class="site-header">
-    <nav class="navbar container" aria-label="Primary navigation">
-      <a href="#" class="brand">Your Name<span class="brand-dot">.</span></a>
+  <!--
+    =========================================================================
+    OPTICAL LIQUID GLASS SVG FILTER (Hidden)
+    This inline SVG defines a gentle noise displacement map used by
+    backdrop-filter: url(#liquid-glass-refraction) in supported browsers
+    to bend background light along glass surfaces like a real curved lens.
+    Browsers without SVG backdrop-filter support cleanly fall back to
+    standard blur() + saturate() frosted glass.
+    =========================================================================
+  -->
+  <svg class="svg-filters" width="0" height="0" aria-hidden="true">
+    <defs>
+      <filter
+        id="liquid-glass-refraction"
+        x="-10%"
+        y="-10%"
+        width="120%"
+        height="120%"
+        color-interpolation-filters="sRGB"
+      >
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency="0.008 0.014"
+          numOctaves="2"
+          seed="7"
+          result="glassNoise"
+        />
+        <feGaussianBlur in="glassNoise" stdDeviation="4" result="smoothNoise" />
+        <feDisplacementMap
+          in="SourceGraphic"
+          in2="smoothNoise"
+          scale="10"
+          xChannelSelector="R"
+          yChannelSelector="G"
+        />
+      </filter>
+    </defs>
+  </svg>
 
-      <ul class="nav-links">
-        <li><a href="#gallery">Gallery</a></li>
+  <!--
+    Full-site scroll-fading ambient backdrop (z-index: -2) synced with the
+    crossfading hero photo loop. Fades out smoothly as you scroll down.
+  -->
+  <div class="hero-ambient-bg" id="hero-ambient-bg" aria-hidden="true">
+    <img class="hero-ambient-layer is-active" id="hero-ambient-a" src="images/cover.jpg" alt="" />
+    <img class="hero-ambient-layer" id="hero-ambient-b" src="" alt="" />
+  </div>
+
+  <!--
+    Ambient background light orbs + adaptive gallery hover wash (z-index: -1)
+    layered cleanly above the hero ambient backdrop.
+  -->
+  <div class="ambient-canvas" aria-hidden="true">
+    <span class="ambient-orb orb-1"></span>
+    <span class="ambient-orb orb-2"></span>
+    <span class="ambient-orb orb-3"></span>
+    <div class="ambient-wash" id="ambient-wash">
+      <img class="ambient-wash-img" id="ambient-wash-a" src="" alt="" />
+      <img class="ambient-wash-img" id="ambient-wash-b" src="" alt="" />
+    </div>
+  </div>
+
+  <!--
+    =========================================================================
+    FLOATING LIQUID GLASS NAVIGATION BAR
+    =========================================================================
+  -->
+  <header class="site-header">
+    <nav class="navbar liquid-glass" id="navbar" aria-label="Primary navigation">
+      <span class="glass-droplet nav-droplet" id="nav-droplet" aria-hidden="true"></span>
+      <ul class="nav-links" id="nav-links">
+        <li><a href="#hero" class="is-active">Home</a></li>
         <li><a href="#about">About</a></li>
+        <li><a href="#gallery">Gallery</a></li>
         <li><a href="#contact">Contact</a></li>
       </ul>
     </nav>
   </header>
 
   <main>
-    <!-- Minimal Intro Section -->
-    <section class="intro-section container">
-      <div class="intro-grid">
-        <div>
-          <span class="eyebrow">Photography Portfolio</span>
-          <h1 class="intro-title">Quiet frames from busy streets &amp; moody light.</h1>
-          <p class="intro-subtitle">
-            An ongoing visual archive exploring candid street moments, slow-shutter
-            light trails, and atmospheric portraits.
-          </p>
-          <a href="#gallery" class="intro-cta">Explore Gallery &darr;</a>
-        </div>
+    <!--
+      =======================================================================
+      1. SEAMLESS CROSSFADE HERO PHOTO LOOP
+      - Uses two stacked <img> layers (#hero-slide-a & #hero-slide-b) that
+        overlap during transitions for a smooth mixed-fade slideshow.
+      - Automatically pulls photos marked hero: true in photos.js
+        (or falls back to all photos if none are marked).
+      =======================================================================
+    -->
+    <section id="hero" class="hero-section">
+      <!-- Two-layer slideshow for seamless overlapping crossfades -->
+      <div class="hero-slideshow" aria-hidden="true">
+        <img class="hero-slide is-active is-drifting" id="hero-slide-a" src="images/cover.jpg" alt="" />
+        <img class="hero-slide" id="hero-slide-b" src="" alt="" />
+      </div>
 
-        <!-- Lead preview frame (uses one of your local images) -->
-        <figure class="intro-feature">
-          <img src="images/cover.jpg" alt="Vintage car light-trail study" />
-        </figure>
+      <!-- Gradient scrim for strong text contrast -->
+      <div class="hero-scrim" aria-hidden="true"></div>
+
+      <div class="hero-inner container">
+        <p class="hero-eyebrow-text">pictures by</p>
+        <h1 class="hero-wordmark" id="hero-wordmark">dnsh</h1>
+
+        <p class="hero-tagline-line" aria-live="polite">
+          <span id="hero-typewriter">chasing lights and shadows</span><span class="typewriter-cursor" aria-hidden="true"></span>
+        </p>
+
+        <div class="hero-actions">
+          <a href="#gallery" id="hero-explore-btn" class="hero-explore-btn liquid-glass">
+            <span class="hero-explore-sheen" aria-hidden="true"></span>
+            <span class="glass-text-ui hero-explore-label">Explore Gallery</span>
+            <span class="glass-text-ui hero-explore-arrow" aria-hidden="true">&darr;</span>
+          </a>
+        </div>
       </div>
     </section>
 
     <!--
-      Gallery Section:
-      Notice that both #filter-bar and #gallery-grid start empty!
-      script.js automatically reads photos.js and builds all buttons & cards here.
+      =======================================================================
+      2. GALLERY SECTION (Dynamic Liquid Glass Filter Bar + Responsive Grid)
+      Both the category pill buttons and the photo cards are built automatically
+      from photos.js—you never have to edit HTML when adding photos!
+      =======================================================================
     -->
     <section id="gallery" class="gallery-section container">
       <div class="gallery-header">
         <div>
-          <h2 class="section-title">Selected Works</h2>
-          <p class="gallery-count" id="gallery-count"></p>
+          <span class="section-eyebrow">Curated Archive</span>
+          <h2 class="section-title">Selected Photographs</h2>
+          <div class="gallery-count-mask" id="gallery-count-mask">
+            <p class="section-subtitle" id="gallery-status">Showing all photographs</p>
+          </div>
         </div>
 
-        <!-- Category filter buttons are generated automatically from photos.js -->
-        <div id="filter-bar" class="filter-bar" role="group" aria-label="Filter photos by category"></div>
+        <!--
+          iOS 26 Liquid Glass Tab Pill:
+          .glass-droplet slides and morphs smoothly behind the active button.
+        -->
+        <div class="filter-shell liquid-glass" role="group" aria-label="Filter photographs by category">
+          <span class="glass-droplet" id="glass-droplet" aria-hidden="true"></span>
+          <div class="filter-buttons" id="filter-buttons"></div>
+        </div>
       </div>
 
-      <!-- Responsive CSS Grid populated automatically from photos.js -->
+      <!-- Responsive CSS Grid populated by script.js -->
       <div id="gallery-grid" class="gallery-grid" aria-live="polite"></div>
     </section>
 
-    <!-- About Section -->
+    <!--
+      =======================================================================
+      3. ABOUT SECTION (Translucent Liquid Glass Panel)
+      =======================================================================
+    -->
     <section id="about" class="about-section container">
-      <div class="about-grid">
-        <h2 class="section-title">About</h2>
+      <div class="about-panel liquid-glass">
+        <div class="about-media">
+          <img class="about-aura" src="images/ata.jpg" alt="" aria-hidden="true" />
+          <div class="about-portrait-frame">
+            <img class="about-portrait-img" src="images/ata.jpg" alt="Portrait of Daneesh" />
+          </div>
+        </div>
+
         <div class="about-copy">
+          <span class="section-eyebrow">About the Artist</span>
+          <h2 class="section-title">Daneesh</h2>
           <p>
-            I am an independent photographer focused on capturing movement, shadow,
-            and everyday stories without staging the moment.
+            I’m Daneesh, a 19 year old engineering undergrad in Goa, passionate
+            about photography and filmmaking. Rather than boxing myself into a
+            single style, I’m currently experimenting with different niches in
+            photography, shooting across street, landscapes, wildlife, nature,
+            and automobiles.
           </p>
           <p>
-            From bustling local markets to experimental long exposures, this site is
-            a living collection built cleanly from scratch with HTML, CSS, and JavaScript.
+            Most of my work starts with simple curiosity. Whether I’m shooting
+            stills or working on a short film, my focus is on building clean,
+            deliberate frames that hold a story on their own.
           </p>
         </div>
       </div>
     </section>
 
-    <!-- Contact Section -->
+    <!--
+      =======================================================================
+      4. CONTACT SECTION (Interactive Liquid Ripple Canvas + Tactile Glass Tabs)
+      =======================================================================
+    -->
     <section id="contact" class="contact-section container">
-      <div class="contact-wrap">
-        <div>
-          <h2 class="section-title">Contact</h2>
-          <p class="contact-copy">
-            Open for portrait sessions, creative collaborations, and print inquiries.
-          </p>
+      <div class="contact-panel liquid-glass" id="contact-panel">
+        <!-- Lightweight interactive ripple canvas clipped to the Contact box -->
+        <canvas class="contact-ripple-canvas" id="contact-ripple-canvas" aria-hidden="true"></canvas>
+
+        <div class="contact-content">
+          <h2 class="contact-heading">let's get in touch</h2>
         </div>
 
-        <div class="contact-links">
-          <a href="mailto:hello@example.com" class="contact-pill">hello@example.com</a>
-          <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" class="contact-pill">
-            Instagram &rarr;
+        <div class="contact-actions">
+          <a href="mailto:bdaneeshram2007@gmail.com" class="contact-pill-tab liquid-glass">
+            <svg class="contact-tab-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+            </svg>
+            <span class="glass-text-ui">bdaneeshram2007@gmail.com</span>
+          </a>
+
+          <a
+            href="https://www.instagram.com/shotbydnsh/?hl=en"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="contact-pill-tab liquid-glass"
+          >
+            <svg class="contact-tab-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2" width="20" height="20" rx="5"></rect>
+              <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+              <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+            </svg>
+            <span class="glass-text-ui">@shotbydnsh</span>
           </a>
         </div>
       </div>
@@ -112,39 +244,79 @@
   </main>
 
   <footer class="site-footer container">
-    <p>&copy; <span id="year"></span> Your Name Photography</p>
-    <p>Built with plain HTML, CSS &amp; JavaScript</p>
+    <p>&copy; <span id="year"></span> dnsh photography</p>
+    <p>Liquid Glass Portfolio · Built with HTML, CSS &amp; JS</p>
   </footer>
 
   <!--
-    Full-Screen Lightbox Modal:
-    Displays the clicked photo along with its title, category, description,
-    and optional EXIF note. Supports keyboard arrows (Desktop) & swipe (Mobile).
+    =========================================================================
+    5. FULL-SCREEN LIQUID GLASS LIGHTBOX
+    Supports click/tap controls, keyboard arrows + Esc, and mobile swipes.
+    =========================================================================
   -->
-  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" aria-hidden="true">
-    <button type="button" id="lightbox-close" class="lightbox-close" aria-label="Close viewer">&times;</button>
-    <button type="button" id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="Previous photo">&#8249;</button>
-    <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Next photo">&#8250;</button>
+  <div
+    id="lightbox"
+    class="lightbox"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Enlarged photo viewer"
+    aria-hidden="true"
+  >
+    <!-- Floating top glass bar inside lightbox -->
+    <div class="lightbox-topbar">
+      <div class="lightbox-counter-pill liquid-glass">
+        <span id="lightbox-category"></span>
+        <span aria-hidden="true">&bull;</span>
+        <span id="lightbox-counter"></span>
+      </div>
 
-    <div class="lightbox-content" id="lightbox-content">
-      <div class="lightbox-media">
+      <button
+        type="button"
+        id="lightbox-close"
+        class="lightbox-icon-btn liquid-glass"
+        aria-label="Close lightbox"
+      >
+        &times;
+      </button>
+    </div>
+
+    <!-- Previous / Next glass buttons -->
+    <button
+      type="button"
+      id="lightbox-prev"
+      class="lightbox-nav lightbox-prev liquid-glass"
+      aria-label="Previous photo"
+    >
+      &#8249;
+    </button>
+
+    <button
+      type="button"
+      id="lightbox-next"
+      class="lightbox-nav lightbox-next liquid-glass"
+      aria-label="Next photo"
+    >
+      &#8250;
+    </button>
+
+    <!-- Main swipeable content area -->
+    <div class="lightbox-stage" id="lightbox-stage">
+      <div class="lightbox-frame">
         <img id="lightbox-img" src="" alt="" />
       </div>
 
-      <div class="lightbox-details">
-        <div class="lightbox-meta">
-          <span id="lightbox-category"></span>
-          <span>&bull;</span>
-          <span id="lightbox-counter"></span>
-        </div>
-        <h3 id="lightbox-title" class="lightbox-title"></h3>
-        <p id="lightbox-description" class="lightbox-description"></p>
-        <p id="lightbox-exif" class="lightbox-exif"></p>
+      <!--
+        Minimal EXIF metadata pill (hidden completely unless EXIF tags exist)
+      -->
+      <div id="lightbox-exif-pill" class="lightbox-exif-pill liquid-glass" hidden>
+        <span id="lightbox-exif-text"></span>
       </div>
     </div>
   </div>
 
-  <!-- Load photos.js FIRST so script.js can read the PHOTOS array -->
+  <!-- Lightweight EXIF parser (exifr lite) loaded via CDN for lightbox metadata -->
+  <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
+  <!-- Load photos.js before script.js so script.js can read the PHOTOS array -->
   <script src="photos.js"></script>
   <script src="script.js"></script>
 </body>

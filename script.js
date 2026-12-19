@@ -1,188 +1,1371 @@
 /* ==========================================================================
-   GALLERY & LIGHTBOX CONTROLLER (script.js)
-   ==========================================================================
-   Reads the PHOTOS array from photos.js and automatically handles:
-   1. Generating category filter buttons
-   2. Rendering the responsive CSS Grid of photo cards
-   3. Opening/closing the lightbox with title, description & EXIF info
-   4. Keyboard navigation (Left/Right/Escape) AND mobile touch swipe gestures
+   LIQUID GLASS GALLERY, HERO CROSSFADE & AMBIENT LIGHTING (script.js)
    ========================================================================== */
 
-// Grab references to HTML elements we need to update
-const filterBar = document.getElementById("filter-bar");
+/* --------------------------------------------------------------------------
+   EASY TIMING CONTROLS
+   (Visual blur/opacity/fade-out speeds live at the top of style.css :root)
+   -------------------------------------------------------------------------- */
+const HERO_SLIDE_DURATION_MS = 5500; // How long each hero photo stays before crossfading
+const HERO_FADE_DURATION_MS = 2000;  // Crossfade overlap duration (syncs --hero-fade-duration)
+
+// Hero Typewriter Taglines (edit, reorder, or add new phrases anytime)
+const HERO_TAGLINES = [
+  "chasing lights and shadows",
+  "experimenting slow shutters",
+  "freezing motion",
+  "finding stories",
+];
+const TYPEWRITER_TYPE_MS = 65;     // Typing speed per character (ms)
+const TYPEWRITER_DELETE_MS = 36;   // Backspace speed per character (ms)
+const TYPEWRITER_PAUSE_MS = 1800;  // Pause when a full phrase finishes typing (ms)
+const TYPEWRITER_GAP_MS = 380;     // Pause before typing the next phrase (ms)
+
+// Full-Site Hero Ambient Background Controls (also reads --hero-ambient-max-opacity in style.css)
+const HERO_AMBIENT_MAX_OPACITY = 0.42;     // Peak ambient intensity near top of page (0 to 1)
+const HERO_AMBIENT_FADE_DISTANCE_PX = 950; // Scroll distance (px) before fading fully to 0
+
+// Contact Box Liquid Ripple Controls
+const CONTACT_RIPPLE_DURATION_MS = 2300;   // Duration of each expanding liquid ripple (~2.0-2.5s)
+const CONTACT_RIPPLE_INTENSITY = 0.34;     // Translucent glass ring intensity (0 to 1)
+const CONTACT_RIPPLE_MAX = 12;             // Cap simultaneous ripples for smooth performance
+const CONTACT_RIPPLE_STEP_PX = 40;         // Minimum pointer movement (px) between move waves
+
+// Keep CSS crossfade variable synchronized with HERO_FADE_DURATION_MS
+document.documentElement.style.setProperty(
+  "--hero-fade-duration",
+  `${HERO_FADE_DURATION_MS}ms`
+);
+
+// Enable SVG backdrop-filter refraction only in browsers that support it cleanly
+// (Chromium browsers support url(#...) inside backdrop-filter; others fall back to blur/saturate)
+if (
+  typeof window.chrome !== "undefined" &&
+  CSS.supports("backdrop-filter", "blur(10px) url(#liquid-glass-refraction)")
+) {
+  document.documentElement.classList.add("supports-refraction");
+}
+
+// DOM References
+const heroSection = document.getElementById("hero");
+const heroWordmark = document.getElementById("hero-wordmark");
+const heroTypewriter = document.getElementById("hero-typewriter");
+const heroExploreBtn = document.getElementById("hero-explore-btn");
+const heroSlideA = document.getElementById("hero-slide-a");
+const heroSlideB = document.getElementById("hero-slide-b");
+const heroAmbientA = document.getElementById("hero-ambient-a");
+const heroAmbientB = document.getElementById("hero-ambient-b");
+const ambientWashA = document.getElementById("ambient-wash-a");
+const ambientWashB = document.getElementById("ambient-wash-b");
+const contactPanel = document.getElementById("contact-panel");
+const contactRippleCanvas = document.getElementById("contact-ripple-canvas");
+
+const navbar = document.getElementById("navbar");
+const navDroplet = document.getElementById("nav-droplet");
+const navLinks = document.getElementById("nav-links");
+
+const filterShell = document.querySelector(".filter-shell");
+const filterButtonsWrap = document.getElementById("filter-buttons");
+const glassDroplet = document.getElementById("glass-droplet");
 const galleryGrid = document.getElementById("gallery-grid");
-const galleryCount = document.getElementById("gallery-count");
+const galleryCountMask = document.getElementById("gallery-count-mask");
+const galleryStatus = document.getElementById("gallery-status");
 
 const lightbox = document.getElementById("lightbox");
-const lightboxContent = document.getElementById("lightbox-content");
+const lightboxStage = document.getElementById("lightbox-stage");
 const lightboxImg = document.getElementById("lightbox-img");
 const lightboxCategory = document.getElementById("lightbox-category");
 const lightboxCounter = document.getElementById("lightbox-counter");
-const lightboxTitle = document.getElementById("lightbox-title");
-const lightboxDescription = document.getElementById("lightbox-description");
-const lightboxExif = document.getElementById("lightbox-exif");
+const lightboxExifPill = document.getElementById("lightbox-exif-pill");
+const lightboxExifText = document.getElementById("lightbox-exif-text");
 const lightboxCloseBtn = document.getElementById("lightbox-close");
 const lightboxPrevBtn = document.getElementById("lightbox-prev");
 const lightboxNextBtn = document.getElementById("lightbox-next");
 
-// Keep track of the currently filtered photos and active lightbox index
 const photoList = typeof PHOTOS !== "undefined" && Array.isArray(PHOTOS) ? PHOTOS : [];
 let activeCategory = "All";
 let visiblePhotos = [...photoList];
 let currentIndex = 0;
 
 /* ==========================================================================
-   1. SVG PLACEHOLDER FALLBACK
-   If a photo path in photos.js is missing or broken, display a clean
-   placeholder graphic instead of a browser broken-image icon.
+   1. SEAMLESS HERO CROSSFADE PHOTO LOOP
+   Pulls photos marked hero: true in photos.js (or falls back to all photos).
+   Preloads the next image and alternates two stacked <img> layers so one
+   photo dissolves smoothly into the next with zero dark gaps or flickering.
    ========================================================================== */
-function createFallbackSvg(title, category) {
+const heroImageCache = new Map();
+
+function preloadImage(src) {
+  if (!src || heroImageCache.has(src)) return;
+  const loader = new Image();
+  loader.src = src;
+  heroImageCache.set(src, loader);
+}
+
+function getHeroPhotoPool() {
+  const isMobile = window.matchMedia("(max-width: 768px)").matches;
+  const orientedPool = photoList.filter((photo) =>
+    isMobile ? photo.heroMobile === true : photo.heroDesktop === true
+  );
+  if (orientedPool.length > 0) return orientedPool;
+
+  const sharedHeroPool = photoList.filter((photo) => photo.hero === true);
+  return sharedHeroPool.length > 0 ? sharedHeroPool : photoList;
+}
+
+function initHeroSlideshow() {
+  if (!heroSlideA || !heroSlideB || photoList.length === 0) return;
+
+  let heroPhotos = getHeroPhotoPool();
+  let currentHeroIndex = 0;
+  let activeSlideKey = "a";
+
+  // Switch hero pool automatically if crossing the mobile/desktop breakpoint
+  const mobileHeroQuery = window.matchMedia("(max-width: 768px)");
+  mobileHeroQuery.addEventListener("change", () => {
+    heroPhotos = getHeroPhotoPool();
+    currentHeroIndex = 0;
+    const firstOriented = heroPhotos[0];
+    if (!firstOriented) return;
+    const src = getSafeSrc(firstOriented.src, firstOriented.category);
+    const activeLayer = activeSlideKey === "a" ? heroSlideA : heroSlideB;
+    const activeAmb = activeSlideKey === "a" ? heroAmbientA : heroAmbientB;
+    activeLayer.src = src;
+    if (activeAmb) activeAmb.src = src;
+    if (heroPhotos.length > 1) {
+      preloadImage(getSafeSrc(heroPhotos[1].src, heroPhotos[1].category));
+    }
+  });
+
+  const first = heroPhotos[0];
+  const firstSrc = getSafeSrc(first.src, first.category);
+  heroSlideA.src = firstSrc;
+  heroSlideA.classList.add("is-active", "is-drifting");
+
+  // Keep the full-site hero ambient backdrop 100% synced with slide A
+  if (heroAmbientA) {
+    heroAmbientA.src = firstSrc;
+    heroAmbientA.classList.add("is-active");
+  }
+
+  if (heroPhotos.length <= 1) return;
+
+  // Preload the upcoming photo right away
+  const second = heroPhotos[1];
+  preloadImage(getSafeSrc(second.src, second.category));
+
+  setInterval(() => {
+    const nextIndex = (currentHeroIndex + 1) % heroPhotos.length;
+    const nextPhoto = heroPhotos[nextIndex];
+    const nextSrc = getSafeSrc(nextPhoto.src, nextPhoto.category);
+
+    const incoming = activeSlideKey === "a" ? heroSlideB : heroSlideA;
+    const outgoing = activeSlideKey === "a" ? heroSlideA : heroSlideB;
+    const incomingAmb = activeSlideKey === "a" ? heroAmbientB : heroAmbientA;
+    const outgoingAmb = activeSlideKey === "a" ? heroAmbientA : heroAmbientB;
+
+    // Reset incoming layer scale cleanly while hidden, then start overlapping crossfade
+    incoming.classList.remove("is-active", "is-drifting");
+    incoming.src = nextSrc;
+    void incoming.offsetWidth;
+    incoming.classList.add("is-active", "is-drifting");
+
+    // Mirror the exact same crossfade onto the full-site ambient backdrop
+    if (incomingAmb && outgoingAmb) {
+      incomingAmb.src = nextSrc;
+      incomingAmb.classList.add("is-active");
+      outgoingAmb.classList.remove("is-active");
+    }
+
+    // Fade outgoing layer out while letting its gentle drift finish smoothly
+    outgoing.classList.remove("is-active");
+    setTimeout(() => {
+      if (!outgoing.classList.contains("is-active")) {
+        outgoing.classList.remove("is-drifting");
+      }
+    }, HERO_FADE_DURATION_MS + 120);
+
+    activeSlideKey = activeSlideKey === "a" ? "b" : "a";
+    currentHeroIndex = nextIndex;
+
+    // Preload the slide after next so future transitions never stutter
+    const upcoming = heroPhotos[(nextIndex + 1) % heroPhotos.length];
+    preloadImage(getSafeSrc(upcoming.src, upcoming.category));
+  }, HERO_SLIDE_DURATION_MS);
+}
+
+/* ==========================================================================
+   1B. HERO AMBIENT SCROLL FADE (YouTube Ambient Mode Style)
+   Lightweight rAF-throttled scroll listener updates --hero-ambient-opacity
+   smoothly from max opacity at the top down to 0 as you scroll down.
+   ========================================================================== */
+function initHeroAmbientScrollFade() {
+  let scrollTickPending = false;
+
+  function updateHeroAmbientOpacity() {
+    scrollTickPending = false;
+    const cssMax = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue("--hero-ambient-max-opacity")
+    );
+    const maxOpacity = Number.isFinite(cssMax) ? cssMax : HERO_AMBIENT_MAX_OPACITY;
+    const fadeDist = Math.max(HERO_AMBIENT_FADE_DISTANCE_PX, 1);
+    const progress = Math.min(Math.max(window.scrollY / fadeDist, 0), 1);
+    const nextOpacity = maxOpacity * (1 - progress);
+
+    document.documentElement.style.setProperty(
+      "--hero-ambient-opacity",
+      nextOpacity.toFixed(3)
+    );
+  }
+
+  updateHeroAmbientOpacity();
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrollTickPending) return;
+      scrollTickPending = true;
+      requestAnimationFrame(updateHeroAmbientOpacity);
+    },
+    { passive: true }
+  );
+}
+
+/* ==========================================================================
+   2. YOUTUBE-INSPIRED ADAPTIVE AMBIENT LIGHTING
+   Mirrors the hovered photo into a blurred, saturated full-page wash behind
+   the gallery and a localized aura behind the hovered card.
+   ========================================================================== */
+let activeWashKey = "a";
+
+function activatePageAmbientWash(imageSrc) {
+  if (!ambientWashA || !ambientWashB || !imageSrc) return;
+
+  const incoming = activeWashKey === "a" ? ambientWashB : ambientWashA;
+  const outgoing = activeWashKey === "a" ? ambientWashA : ambientWashB;
+
+  incoming.src = imageSrc;
+  incoming.classList.add("is-visible");
+  outgoing.classList.remove("is-visible");
+
+  activeWashKey = activeWashKey === "a" ? "b" : "a";
+}
+
+function clearAllAmbientLighting() {
+  galleryGrid
+    .querySelectorAll(".photo-slot.is-ambient-active")
+    .forEach((slot) => slot.classList.remove("is-ambient-active"));
+
+  if (ambientWashA) ambientWashA.classList.remove("is-visible");
+  if (ambientWashB) ambientWashB.classList.remove("is-visible");
+}
+
+/* ==========================================================================
+   3. SAFE IMAGE PATH & SVG FALLBACK
+   ========================================================================== */
+function createFallbackSvg(category = "Photo") {
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="600" height="750" viewBox="0 0 600 750">
-      <rect width="600" height="750" fill="#15181d"/>
-      <rect x="28" y="28" width="544" height="694" fill="none" stroke="#8ab4a8" stroke-opacity="0.35" stroke-dasharray="8 8"/>
-      <text x="300" y="365" fill="#f2f4f7" font-family="sans-serif" font-size="22" font-weight="600" text-anchor="middle">${title}</text>
-      <text x="300" y="400" fill="#8ab4a8" font-family="sans-serif" font-size="13" letter-spacing="3" text-anchor="middle">${category.toUpperCase()}</text>
+      <rect width="600" height="750" fill="#10141c"/>
+      <rect x="28" y="28" width="544" height="694" rx="18" fill="none" stroke="#74c0fc" stroke-opacity="0.35" stroke-dasharray="8 8"/>
+      <text x="300" y="385" fill="#74c0fc" font-family="sans-serif" font-size="14" letter-spacing="3" text-anchor="middle">${String(category).toUpperCase()}</text>
     </svg>
   `;
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-// Safely encode spaces in local paths (e.g. "images/PM 1.jpg" -> "images/PM%201.jpg")
-function safeImagePath(src, title, category) {
-  if (!src) return createFallbackSvg(title, category);
-  return encodeURI(src);
+function getSafeSrc(src, category) {
+  return src ? encodeURI(src) : createFallbackSvg(category);
 }
 
 /* ==========================================================================
-   2. DYNAMIC CATEGORY FILTER BUTTONS
-   Scans PHOTOS in photos.js and builds ["All", ...uniqueCategories].
-   Adding a new category in photos.js automatically creates its button here!
+   3. REUSABLE LIQUID GLASS SPRING & DRAG CONTROLLER (LiquidGlassPill)
+   Drives BOTH the Top Navigation Bar and the Gallery Category Pill with
+   identical damped-spring physics, velocity-based squash-and-stretch,
+   magnetic drag, pointer-tracked light reflection, and optional haptics.
    ========================================================================== */
-function buildFilterButtons() {
-  const uniqueCategories = ["All", ...new Set(photoList.map((photo) => photo.category))];
-  filterBar.innerHTML = "";
+class LiquidGlassPill {
+  constructor({
+    shell,
+    droplet,
+    itemSelector,
+    activeClass,
+    useAriaPressed = false,
+    onSelect,
+  }) {
+    this.shell = shell;
+    this.droplet = droplet;
+    this.itemSelector = itemSelector;
+    this.activeClass = activeClass;
+    this.useAriaPressed = useAriaPressed;
+    this.onSelect = onSelect;
 
-  uniqueCategories.forEach((category) => {
+    // Shared damped-spring constants (identical feel across both bars)
+    this.stiffness = 340;
+    this.damping = 24;
+    this.scaleStiffness = 420;
+    this.scaleDamping = 24;
+
+    // Spring state (position, size, velocity, and squash-stretch scale)
+    this.state = {
+      x: 0, vx: 0,
+      y: 0, vy: 0,
+      w: 0, vw: 0,
+      h: 0, vh: 0,
+      sx: 1, vsx: 0,
+      sy: 1, vsy: 0,
+    };
+    this.target = { x: 0, y: 0, w: 0, h: 0 };
+
+    this.activeItem = null;
+    this.previewItem = null;
+    this.isPressed = false;
+    this.hasDragged = false;
+    this.magneticOffsetX = 0;
+    this.magneticOffsetY = 0;
+    this.startClientX = 0;
+    this.startClientY = 0;
+    this.lastPointerUpTime = 0;
+    this.rafId = null;
+    this.lastFrameTime = 0;
+
+    this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.bindEvents();
+  }
+
+  getItems() {
+    return [...this.shell.querySelectorAll(this.itemSelector)];
+  }
+
+  isReducedMotion() {
+    return this.reducedMotionQuery.matches;
+  }
+
+  // Measures a tab's exact position inside the shell's scrollable content box
+  measureItem(item) {
+    const shellRect = this.shell.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    return {
+      x: itemRect.left - shellRect.left - this.shell.clientLeft + this.shell.scrollLeft,
+      y: itemRect.top - shellRect.top - this.shell.clientTop + this.shell.scrollTop,
+      w: itemRect.width,
+      h: itemRect.height,
+    };
+  }
+
+  isScrollable() {
+    return this.shell.scrollWidth > this.shell.clientWidth + 2;
+  }
+
+  scrollItemIntoView(item, instant = false) {
+    if (!this.isScrollable() || !item) return;
+    const box = this.measureItem(item);
+    const targetScrollLeft = Math.max(0, box.x - (this.shell.clientWidth - box.w) / 2);
+    this.shell.scrollTo({
+      left: targetScrollLeft,
+      behavior: instant || this.isReducedMotion() ? "auto" : "smooth",
+    });
+  }
+
+  // Finds the tab directly under (clientX, clientY) or closest horizontally
+  findItemAtPoint(clientX, clientY) {
+    const items = this.getItems();
+    if (items.length === 0) return null;
+
+    let closest = items[0];
+    let bestScore = Infinity;
+
+    for (const item of items) {
+      const rect = item.getBoundingClientRect();
+      const inside =
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom;
+
+      if (inside) return item;
+
+      const dx = Math.max(rect.left - clientX, 0, clientX - rect.right);
+      const dy = Math.max(rect.top - clientY, 0, clientY - rect.bottom);
+      const dist = dx + dy * 2.2;
+      if (dist < bestScore) {
+        bestScore = dist;
+        closest = item;
+      }
+    }
+
+    return closest;
+  }
+
+  // Updates --pointer-x / --pointer-y on the glass droplet for live light reflection
+  updateLightReflection(clientX, clientY) {
+    const dropletRect = this.droplet.getBoundingClientRect();
+    if (dropletRect.width <= 0 || dropletRect.height <= 0) return;
+
+    const px = ((clientX - dropletRect.left) / dropletRect.width) * 100;
+    const py = ((clientY - dropletRect.top) / dropletRect.height) * 100;
+    this.droplet.style.setProperty("--pointer-x", `${Math.max(-25, Math.min(125, px))}%`);
+    this.droplet.style.setProperty("--pointer-y", `${Math.max(-25, Math.min(125, py))}%`);
+  }
+
+  triggerHaptic() {
+    if (typeof navigator.vibrate === "function") {
+      navigator.vibrate(8);
+    }
+  }
+
+  setItemClasses(selectedItem) {
+    this.getItems().forEach((item) => {
+      const isMatch = item === selectedItem;
+      item.classList.toggle(this.activeClass, isMatch);
+      if (this.useAriaPressed) {
+        item.setAttribute("aria-pressed", String(isMatch));
+      }
+    });
+  }
+
+  // Moves the active glass droplet to `item` (instant = true skips spring overshoot)
+  setActive(item, { instant = false } = {}) {
+    if (!item || !this.droplet) return;
+
+    this.activeItem = item;
+    this.previewItem = item;
+    this.setItemClasses(item);
+
+    const box = this.measureItem(item);
+    this.target = { ...box };
+    this.scrollItemIntoView(item, instant);
+
+    if (instant || this.isReducedMotion() || this.state.w === 0) {
+      this.state.x = box.x;
+      this.state.y = box.y;
+      this.state.w = box.w;
+      this.state.h = box.h;
+      this.state.vx = 0;
+      this.state.vy = 0;
+      this.state.vw = 0;
+      this.state.vh = 0;
+      this.state.sx = 1;
+      this.state.sy = 1;
+      this.state.vsx = 0;
+      this.state.vsy = 0;
+      this.renderDroplet();
+      return;
+    }
+
+    this.startSpringLoop();
+  }
+
+  syncLayout() {
+    const targetItem = this.activeItem || this.getItems().find((el) => el.classList.contains(this.activeClass));
+    if (targetItem) {
+      this.setActive(targetItem, { instant: true });
+    }
+  }
+
+  renderDroplet() {
+    const { x, y, w, h, sx, sy } = this.state;
+    this.droplet.style.width = `${w}px`;
+    this.droplet.style.height = `${h}px`;
+    this.droplet.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${sx}, ${sy})`;
+  }
+
+  startSpringLoop() {
+    if (this.rafId !== null) return;
+    this.lastFrameTime = performance.now();
+
+    const tick = (now) => {
+      // Clamp dt to prevent huge jumps if the browser tab was backgrounded
+      const dt = Math.min((now - this.lastFrameTime) / 1000, 0.032);
+      this.lastFrameTime = now;
+
+      const s = this.state;
+      const targetX = this.target.x + this.magneticOffsetX;
+      const targetY = this.target.y + this.magneticOffsetY;
+
+      // Damped harmonic spring integration for position & size
+      const ax = this.stiffness * (targetX - s.x) - this.damping * s.vx;
+      const ay = this.stiffness * (targetY - s.y) - this.damping * s.vy;
+      const aw = this.stiffness * (this.target.w - s.w) - this.damping * s.vw;
+      const ah = this.stiffness * (this.target.h - s.h) - this.damping * s.vh;
+
+      s.vx += ax * dt;
+      s.vy += ay * dt;
+      s.vw += aw * dt;
+      s.vh += ah * dt;
+
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.w += s.vw * dt;
+      s.h += s.vh * dt;
+
+      // Velocity-based liquid squash-and-stretch + tactile press swell
+      const speed = Math.hypot(s.vx, s.vy);
+      const stretch = Math.min(speed * 0.00028, 0.16);
+      const pressSwell = this.isPressed ? 1.05 : 1;
+
+      let targetSx = pressSwell;
+      let targetSy = pressSwell;
+      if (Math.abs(s.vx) >= Math.abs(s.vy)) {
+        targetSx = (1 + stretch) * pressSwell;
+        targetSy = (1 / Math.sqrt(1 + stretch)) * pressSwell;
+      } else {
+        targetSy = (1 + stretch) * pressSwell;
+        targetSx = (1 / Math.sqrt(1 + stretch)) * pressSwell;
+      }
+
+      const asx = this.scaleStiffness * (targetSx - s.sx) - this.scaleDamping * s.vsx;
+      const asy = this.scaleStiffness * (targetSy - s.sy) - this.scaleDamping * s.vsy;
+      s.vsx += asx * dt;
+      s.vsy += asy * dt;
+      s.sx += s.vsx * dt;
+      s.sy += s.vsy * dt;
+
+      this.renderDroplet();
+
+      const settled =
+        !this.isPressed &&
+        Math.abs(targetX - s.x) < 0.08 &&
+        Math.abs(targetY - s.y) < 0.08 &&
+        Math.abs(this.target.w - s.w) < 0.08 &&
+        Math.abs(this.target.h - s.h) < 0.08 &&
+        Math.abs(s.vx) < 0.08 &&
+        Math.abs(s.vy) < 0.08 &&
+        Math.abs(1 - s.sx) < 0.001 &&
+        Math.abs(1 - s.sy) < 0.001;
+
+      if (settled) {
+        s.x = targetX;
+        s.y = targetY;
+        s.w = this.target.w;
+        s.h = this.target.h;
+        s.vx = s.vy = s.vw = s.vh = 0;
+        s.sx = s.sy = 1;
+        s.vsx = s.vsy = 0;
+        this.renderDroplet();
+        this.rafId = null;
+        return;
+      }
+
+      this.rafId = requestAnimationFrame(tick);
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  commitSelection(item, fromDrag = false) {
+    if (!item) return;
+    const changed = item !== this.activeItem;
+
+    this.setActive(item);
+    if (changed) {
+      this.triggerHaptic();
+    }
+    this.onSelect?.(item, { changed, fromDrag });
+  }
+
+  bindEvents() {
+    if (!this.shell || !this.droplet) return;
+
+    // Prevent native HTML5 link-ghost dragging on <a> tabs
+    this.shell.addEventListener("dragstart", (event) => event.preventDefault());
+
+    this.shell.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const item = this.findItemAtPoint(event.clientX, event.clientY);
+      if (!item) return;
+
+      // On touch inside a horizontally scrollable 7-tab bar, let native horizontal
+      // swipe scrolling handle drags instead of capturing pointer events
+      if (event.pointerType === "touch" && this.isScrollable()) {
+        this.isScrollTap = true;
+        this.startClientX = event.clientX;
+        this.startClientY = event.clientY;
+        return;
+      }
+
+      this.isScrollTap = false;
+      this.isPressed = true;
+      this.hasDragged = false;
+      this.startClientX = event.clientX;
+      this.startClientY = event.clientY;
+      this.previewItem = this.activeItem || item;
+
+      this.droplet.classList.add("is-pressed");
+      this.updateLightReflection(event.clientX, event.clientY);
+
+      try {
+        this.shell.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
+
+      if (!this.isReducedMotion()) {
+        this.startSpringLoop();
+      }
+    });
+
+    this.shell.addEventListener("pointermove", (event) => {
+      this.updateLightReflection(event.clientX, event.clientY);
+
+      if (!this.isPressed) return;
+
+      if (Math.hypot(event.clientX - this.startClientX, event.clientY - this.startClientY) > 5) {
+        this.hasDragged = true;
+      }
+
+      const hovered = this.findItemAtPoint(event.clientX, event.clientY);
+      if (!hovered) return;
+
+      if (hovered !== this.previewItem) {
+        this.previewItem = hovered;
+        this.setItemClasses(hovered);
+        this.target = this.measureItem(hovered);
+        this.triggerHaptic();
+      }
+
+      // Subtle magnetic pull toward the finger/cursor while dragging
+      if (!this.isReducedMotion()) {
+        const hoveredRect = hovered.getBoundingClientRect();
+        const centerX = hoveredRect.left + hoveredRect.width / 2;
+        const centerY = hoveredRect.top + hoveredRect.height / 2;
+        this.magneticOffsetX = Math.max(-14, Math.min(14, (event.clientX - centerX) * 0.22));
+        this.magneticOffsetY = Math.max(-5, Math.min(5, (event.clientY - centerY) * 0.14));
+        this.startSpringLoop();
+      }
+    });
+
+    const releasePointer = (event, cancelled = false) => {
+      // Handle quick taps inside a horizontally scrollable touch pill bar
+      if (this.isScrollTap) {
+        this.isScrollTap = false;
+        if (cancelled) return;
+        const moved = Math.hypot(event.clientX - this.startClientX, event.clientY - this.startClientY);
+        if (moved < 10) {
+          this.lastPointerUpTime = performance.now();
+          const tapped = this.findItemAtPoint(event.clientX, event.clientY);
+          this.commitSelection(tapped, false);
+        }
+        return;
+      }
+
+      if (!this.isPressed) return;
+
+      this.isPressed = false;
+      this.magneticOffsetX = 0;
+      this.magneticOffsetY = 0;
+      this.droplet.classList.remove("is-pressed");
+
+      if (this.shell.hasPointerCapture?.(event.pointerId)) {
+        try {
+          this.shell.releasePointerCapture(event.pointerId);
+        } catch {
+          // Ignore
+        }
+      }
+
+      if (cancelled) {
+        if (this.activeItem) this.setActive(this.activeItem);
+        return;
+      }
+
+      this.lastPointerUpTime = performance.now();
+      const targetItem = this.findItemAtPoint(event.clientX, event.clientY) || this.previewItem;
+      this.commitSelection(targetItem, this.hasDragged);
+    };
+
+    this.shell.addEventListener("pointerup", (event) => releasePointer(event, false));
+    this.shell.addEventListener("pointercancel", (event) => releasePointer(event, true));
+
+    // Handle keyboard activation (Enter / Space) while avoiding duplicate pointer clicks
+    this.shell.addEventListener("click", (event) => {
+      const item = event.target.closest(this.itemSelector);
+      if (!item) return;
+
+      if (item.tagName === "A") {
+        event.preventDefault();
+      }
+
+      // Skip trailing synthetic click right after pointerup already committed selection
+      if (event.detail !== 0 && performance.now() - this.lastPointerUpTime < 350) {
+        return;
+      }
+
+      this.commitSelection(item, false);
+    });
+  }
+}
+
+let filterPill = null;
+let navPill = null;
+
+const GALLERY_CATEGORIES = [
+  "All",
+  "Landscapes",
+  "Wildlife",
+  "Creative",
+  "Nature",
+  "Automobile",
+  "Street",
+];
+
+function buildFilterBar() {
+  // Always keep the exact 7 category tabs in order, appending any future custom categories
+  const extraCategories = [...new Set(photoList.map((photo) => photo.category))].filter(
+    (cat) => cat && !GALLERY_CATEGORIES.includes(cat)
+  );
+  const categories = [...GALLERY_CATEGORIES, ...extraCategories];
+  filterButtonsWrap.innerHTML = "";
+
+  categories.forEach((category) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "filter-btn" + (category === activeCategory ? " active" : "");
     btn.textContent = category;
     btn.setAttribute("aria-pressed", String(category === activeCategory));
-
-    btn.addEventListener("click", () => {
-      activeCategory = category;
-      updateActiveButton();
-      renderGallery();
-    });
-
-    filterBar.appendChild(btn);
+    filterButtonsWrap.appendChild(btn);
   });
-}
 
-function updateActiveButton() {
-  filterBar.querySelectorAll(".filter-btn").forEach((btn) => {
-    const isActive = btn.textContent === activeCategory;
-    btn.classList.toggle("active", isActive);
-    btn.setAttribute("aria-pressed", String(isActive));
+  if (!filterPill && filterShell && glassDroplet) {
+    filterPill = new LiquidGlassPill({
+      shell: filterShell,
+      droplet: glassDroplet,
+      itemSelector: ".filter-btn",
+      activeClass: "active",
+      useAriaPressed: true,
+      onSelect: (btn, { changed }) => {
+        if (!changed && btn.textContent === activeCategory) return;
+        activeCategory = btn.textContent;
+        renderGalleryAnimated();
+      },
+    });
+  }
+
+  requestAnimationFrame(() => {
+    const activeBtn = filterButtonsWrap.querySelector(".filter-btn.active");
+    filterPill?.setActive(activeBtn, { instant: true });
   });
 }
 
 /* ==========================================================================
-   3. RENDER PHOTO GALLERY GRID
+   4. GALLERY RENDERING (Row-Major Balanced Masonry + Cached DOM Card Pool)
    ========================================================================== */
-function renderGallery() {
+let wipeOutTimer = null;
+let wipeCleanupTimer = null;
+let activeWipeToken = 0;
+let activeWipeEndHandler = null;
+
+// Natural aspect ratios (width / height) for zero-shift initial masonry placement;
+// any newly added photos are measured automatically on load and rebalanced smoothly.
+const INITIAL_ASPECT_RATIOS = {
+  "images/DSC00880.jpg": 0.8,
+  "images/DSC01557.jpg": 1.5004,
+  "images/DSC06464.jpg": 1.5004,
+  "images/DSC06408.jpg": 1.5004,
+  "images/DSC01847.jpg": 1.7778,
+  "images/DSC06627-Enhanced-NR.jpg": 1.5004,
+  "images/DSC00933.jpg": 0.6665,
+  "images/DSC06623-Enhanced-NR.jpg": 1.5004,
+  "images/LE Portrait.jpg": 0.8,
+  "images/LE Portrait 2.jpg": 0.8,
+  "images/DSC06413.jpg": 1.5004,
+  "images/DSC01546.jpg": 1.5004,
+  "images/DSC02506.jpg": 1.5004,
+  "images/DSC02512.jpg": 1.5004,
+  "images/DSC02547.jpg": 1.5004,
+  "images/1000243245.jpeg": 1.7778,
+  "images/DSC01476.jpg": 0.6665,
+  "images/DSC01477.jpg": 1.5004,
+  "images/20261026_163857.jpeg": 1.7809,
+  "images/DSC06409.jpg": 1.5004,
+  "images/20261026_173942.jpeg": 1.7762,
+  "images/DSC01940 (1).jpg": 1.7778,
+  "images/20261026_164605.jpeg": 1.7778,
+  "images/DSC06400.jpg": 1.7778,
+  "images/cover.jpg": 0.8,
+  "images/20260728_184343-1.jpeg": 1.7778,
+  "images/20260728_184012.jpeg": 1.7762,
+  "images/DSC06495.jpg": 1.5004,
+  "images/DSC00916.jpg": 0.6665,
+  "images/DSC02495-Enhanced-NR.jpg": 1.7778,
+  "images/20260824_173022.jpeg": 1.7778,
+  "images/PM 1.jpg": 1.5,
+  "images/PM 3.jpg": 1.5,
+  "images/PM 4.jpg": 1.5,
+};
+
+// Cached DOM card pool keyed by photo.src so tab switching reuses existing nodes
+const cardCache = new Map();
+let activeMasonryColCount = 0;
+let masonryRelayoutRaf = null;
+
+function getMasonryColumnCount() {
+  if (window.matchMedia("(max-width: 768px)").matches) return 1;
+  if (window.matchMedia("(min-width: 1440px)").matches) return 4;
+  return 3;
+}
+
+function scheduleMasonryRelayout() {
+  if (masonryRelayoutRaf !== null) return;
+  masonryRelayoutRaf = requestAnimationFrame(() => {
+    masonryRelayoutRaf = null;
+    if (visiblePhotos.length > 0) {
+      layoutVisiblePhotosInMasonry();
+    }
+  });
+}
+
+function getOrCreateCardSlot(photo) {
+  const cached = cardCache.get(photo.src);
+  if (cached) return cached;
+
+  const safeSrc = getSafeSrc(photo.src, photo.category);
+  const initialRatio = INITIAL_ASPECT_RATIOS[photo.src] || 1.333;
+
+  // Outer slot holds the ambient mirror aura (behind) + pure photo card (front)
+  const slot = document.createElement("div");
+  slot.className = "photo-slot";
+  slot.dataset.ratio = String(initialRatio);
+  slot.style.aspectRatio = String(initialRatio);
+
+  const auraImg = document.createElement("img");
+  auraImg.className = "photo-aura";
+  auraImg.src = safeSrc;
+  auraImg.alt = "";
+  auraImg.setAttribute("aria-hidden", "true");
+  auraImg.loading = "lazy";
+
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "photo-card";
+  card.setAttribute("aria-label", `Open ${photo.category} photograph in lightbox`);
+
+  // Concentrated adaptive outline layer synced directly with card lift/press
+  const rimImg = document.createElement("img");
+  rimImg.className = "photo-rim";
+  rimImg.src = safeSrc;
+  rimImg.alt = "";
+  rimImg.setAttribute("aria-hidden", "true");
+  rimImg.loading = "lazy";
+
+  // Crisp unblurred photo frame sitting above the backlit rim
+  const media = document.createElement("div");
+  media.className = "photo-media";
+
+  const img = document.createElement("img");
+  img.src = safeSrc;
+  img.alt = `${photo.category} photograph`;
+  img.loading = "lazy";
+
+  img.addEventListener("load", () => {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const trueRatio = img.naturalWidth / img.naturalHeight;
+      const prevRatio = parseFloat(slot.dataset.ratio || "1.333");
+      if (Math.abs(trueRatio - prevRatio) > 0.02) {
+        slot.dataset.ratio = trueRatio.toFixed(4);
+        slot.style.aspectRatio = slot.dataset.ratio;
+        scheduleMasonryRelayout();
+      }
+    }
+  });
+
+  img.addEventListener("error", () => {
+    const fallback = createFallbackSvg(photo.category);
+    img.src = fallback;
+    auraImg.src = fallback;
+    rimImg.src = fallback;
+  });
+
+  media.appendChild(img);
+  card.append(rimImg, media);
+
+  // Trigger adaptive ambient glow on pointer hover (mouse/pen)
+  card.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch") return;
+    slot.classList.add("is-ambient-active");
+    activatePageAmbientWash(img.currentSrc || img.src);
+  });
+
+  card.addEventListener("pointerleave", () => {
+    slot.classList.remove("is-ambient-active");
+    if (!galleryGrid.querySelector(".photo-slot.is-ambient-active")) {
+      if (ambientWashA) ambientWashA.classList.remove("is-visible");
+      if (ambientWashB) ambientWashB.classList.remove("is-visible");
+    }
+  });
+
+  card.addEventListener("click", () => {
+    clearAllAmbientLighting();
+    const currentVisibleIdx = Number(slot.dataset.visibleIndex || 0);
+    openLightbox(currentVisibleIdx);
+  });
+
+  slot.append(auraImg, card);
+  cardCache.set(photo.src, slot);
+  return slot;
+}
+
+function layoutVisiblePhotosInMasonry() {
+  const colCount = getMasonryColumnCount();
+  activeMasonryColCount = colCount;
+
+  const cols = [];
+  const colHeights = new Array(colCount).fill(0);
+  const frag = document.createDocumentFragment();
+
+  for (let c = 0; c < colCount; c += 1) {
+    const col = document.createElement("div");
+    col.className = "masonry-col";
+    cols.push(col);
+    frag.appendChild(col);
+  }
+
+  // Row-major placement: assign each sequential photo to the shortest column
+  // so color harmony flows naturally left-to-right and top-to-bottom.
+  visiblePhotos.forEach((photo, index) => {
+    const slot = getOrCreateCardSlot(photo);
+    slot.dataset.visibleIndex = String(index);
+
+    let shortestIdx = 0;
+    for (let c = 1; c < colCount; c += 1) {
+      if (colHeights[c] < colHeights[shortestIdx]) {
+        shortestIdx = c;
+      }
+    }
+
+    const ratio = parseFloat(slot.dataset.ratio || "1.333");
+    const waveOffset = Math.min((Math.floor(index / colCount) + shortestIdx) * 24, 140);
+    slot.style.setProperty("--wave-delay", `${waveOffset}ms`);
+
+    cols[shortestIdx].appendChild(slot);
+    colHeights[shortestIdx] += (1 / Math.max(ratio, 0.35)) + 0.08;
+  });
+
+  galleryGrid.replaceChildren(frag);
+}
+
+function parseCssDurationMs(varName, fallbackMs) {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  if (!raw) return fallbackMs;
+  const num = parseFloat(raw);
+  if (!Number.isFinite(num)) return fallbackMs;
+  return raw.endsWith("ms") ? num : num * 1000;
+}
+
+function cleanupWipeClasses() {
+  if (activeWipeEndHandler) {
+    galleryGrid.removeEventListener("animationend", activeWipeEndHandler);
+    activeWipeEndHandler = null;
+  }
+  galleryGrid.classList.remove("is-wiping-out", "is-wiping-in");
+  galleryGrid.style.transition = "";
+  galleryGrid.style.minHeight = "";
+}
+
+let countWipeOutTimer = null;
+let countWipeCleanupTimer = null;
+let activeCountWipeToken = 0;
+let activeCountEndHandler = null;
+
+function formatGalleryCountText(count, category) {
+  const label = category === "All" ? "all categories" : category;
+  return `Showing ${count} ${count === 1 ? "photograph" : "photographs"} in ${label}`;
+}
+
+function cleanupCountWipeClasses() {
+  if (activeCountEndHandler && galleryCountMask) {
+    galleryCountMask.removeEventListener("animationend", activeCountEndHandler);
+    activeCountEndHandler = null;
+  }
+  galleryCountMask?.classList.remove("is-count-wiping-out", "is-count-wiping-in");
+}
+
+function animateGalleryCountSwap(nextText) {
+  if (!galleryStatus || !galleryCountMask) return;
+  if (galleryStatus.textContent === nextText) return;
+
+  // Cancel any active count wipe cleanly so rapid tab switching never gets stuck
+  activeCountWipeToken += 1;
+  const token = activeCountWipeToken;
+  clearTimeout(countWipeOutTimer);
+  clearTimeout(countWipeCleanupTimer);
+  if (activeCountEndHandler) {
+    galleryCountMask.removeEventListener("animationend", activeCountEndHandler);
+    activeCountEndHandler = null;
+  }
+
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const outMs = reducedMotion ? 160 : parseCssDurationMs("--count-wipe-out-duration", 200);
+  const inMs = reducedMotion ? 160 : parseCssDurationMs("--count-wipe-in-duration", 370);
+
+  galleryCountMask.classList.remove("is-count-wiping-in", "is-count-wiping-out");
+  void galleryCountMask.offsetWidth;
+  galleryCountMask.classList.add("is-count-wiping-out");
+
+  countWipeOutTimer = setTimeout(() => {
+    if (token !== activeCountWipeToken) return;
+
+    galleryStatus.textContent = nextText;
+
+    galleryCountMask.classList.remove("is-count-wiping-out", "is-count-wiping-in");
+    void galleryCountMask.offsetWidth;
+    galleryCountMask.classList.add("is-count-wiping-in");
+
+    activeCountEndHandler = (event) => {
+      if (event.target !== galleryCountMask || token !== activeCountWipeToken) return;
+      clearTimeout(countWipeCleanupTimer);
+      cleanupCountWipeClasses();
+    };
+
+    galleryCountMask.addEventListener("animationend", activeCountEndHandler);
+    countWipeCleanupTimer = setTimeout(() => {
+      if (token !== activeCountWipeToken) return;
+      cleanupCountWipeClasses();
+    }, inMs + 120);
+  }, outMs);
+}
+
+function renderGalleryAnimated() {
+  clearAllAmbientLighting();
+
+  const nextList =
+    activeCategory === "All"
+      ? photoList
+      : photoList.filter((photo) => photo.category === activeCategory);
+  animateGalleryCountSwap(formatGalleryCountText(nextList.length, activeCategory));
+
+  // Cancel any in-progress wipe so rapid tab clicks or fast dragging never glitch
+  activeWipeToken += 1;
+  const token = activeWipeToken;
+  clearTimeout(wipeOutTimer);
+  clearTimeout(wipeCleanupTimer);
+  if (activeWipeEndHandler) {
+    galleryGrid.removeEventListener("animationend", activeWipeEndHandler);
+    activeWipeEndHandler = null;
+  }
+
+  // Lock current height during wipe-out so clearing the grid never collapses the page
+  const lockedHeight = galleryGrid.offsetHeight;
+  if (lockedHeight > 0) {
+    galleryGrid.style.transition = "";
+    galleryGrid.style.minHeight = `${lockedHeight}px`;
+  }
+
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const outMs = reducedMotion ? 160 : parseCssDurationMs("--wipe-out-duration", 200);
+  const inMs = reducedMotion ? 200 : parseCssDurationMs("--wipe-duration", 500);
+
+  galleryGrid.classList.remove("is-wiping-in", "is-wiping-out");
+  void galleryGrid.offsetWidth;
+  galleryGrid.classList.add("is-wiping-out");
+
+  wipeOutTimer = setTimeout(() => {
+    if (token !== activeWipeToken) return;
+
+    renderGallery({ skipCountUpdate: true });
+
+    // Smoothly transition min-height from the old category height to the new one
+    galleryGrid.style.transition = "";
+    galleryGrid.style.minHeight = "";
+    const nextHeight = galleryGrid.offsetHeight;
+    if (lockedHeight > 0 && nextHeight > 0 && lockedHeight !== nextHeight) {
+      galleryGrid.style.minHeight = `${lockedHeight}px`;
+      void galleryGrid.offsetWidth;
+      galleryGrid.style.transition = "min-height var(--wipe-duration) var(--wipe-ease)";
+      galleryGrid.style.minHeight = `${nextHeight}px`;
+    }
+
+    galleryGrid.classList.remove("is-wiping-out", "is-wiping-in");
+    void galleryGrid.offsetWidth;
+    galleryGrid.classList.add("is-wiping-in");
+
+    activeWipeEndHandler = (event) => {
+      if (event.target !== galleryGrid || token !== activeWipeToken) return;
+      clearTimeout(wipeCleanupTimer);
+      cleanupWipeClasses();
+    };
+
+    galleryGrid.addEventListener("animationend", activeWipeEndHandler);
+    // Safety fallback in case animationend doesn't fire (e.g., backgrounded tab)
+    wipeCleanupTimer = setTimeout(() => {
+      if (token !== activeWipeToken) return;
+      cleanupWipeClasses();
+    }, inMs + 160);
+  }, outMs);
+}
+
+function renderGallery({ skipCountUpdate = false } = {}) {
+  clearAllAmbientLighting();
   visiblePhotos =
     activeCategory === "All"
       ? photoList
       : photoList.filter((photo) => photo.category === activeCategory);
 
-  galleryCount.textContent = `${visiblePhotos.length} ${
-    visiblePhotos.length === 1 ? "photograph" : "photographs"
-  }`;
-
-  galleryGrid.innerHTML = "";
+  if (!skipCountUpdate) {
+    galleryStatus.textContent = formatGalleryCountText(visiblePhotos.length, activeCategory);
+  }
 
   if (visiblePhotos.length === 0) {
+    galleryGrid.innerHTML = "";
     const empty = document.createElement("div");
-    empty.className = "empty-state";
+    empty.className = "empty-state liquid-glass";
     empty.innerHTML = `
-      <p>No photos found. Add entries to the <code>PHOTOS</code> array in <code>photos.js</code>.</p>
+      <p>No photos found in this category. Update <code>PHOTOS</code> in <code>photos.js</code>.</p>
     `;
     galleryGrid.appendChild(empty);
     return;
   }
 
-  visiblePhotos.forEach((photo, index) => {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "photo-card";
-    card.setAttribute("aria-label", `View ${photo.title}`);
+  layoutVisiblePhotosInMasonry();
 
-    // Small staggered entrance delay (capped so large galleries stay snappy)
-    card.style.setProperty("--delay", `${Math.min(index * 45, 360)}ms`);
-
-    const img = document.createElement("img");
-    img.src = safeImagePath(photo.src, photo.title, photo.category);
-    img.alt = photo.description || photo.title;
-    img.loading = "lazy";
-    img.addEventListener("error", () => {
-      img.src = createFallbackSvg(photo.title, photo.category);
-    });
-
-    const overlay = document.createElement("div");
-    overlay.className = "photo-overlay";
-
-    const titleEl = document.createElement("p");
-    titleEl.className = "photo-title";
-    titleEl.textContent = photo.title;
-
-    const catEl = document.createElement("p");
-    catEl.className = "photo-category";
-    catEl.textContent = photo.category;
-
-    overlay.append(titleEl, catEl);
-    card.append(img, overlay);
-
-    card.addEventListener("click", () => openLightbox(index));
-    galleryGrid.appendChild(card);
-  });
+  // Update mobile scroll-focus ambient highlight after gallery renders
+  refreshTouchScrollFocus?.();
 }
 
 /* ==========================================================================
-   4. FULL-SCREEN LIGHTBOX (Title, Description, Keyboard & Touch Swipe)
+   4B. MOBILE SCROLL-FOCUS AMBIENT LIGHTING & ADAPTIVE OUTLINE ((hover: none))
+   Tracks which gallery photo is closest to the vertical center of the screen
+   on touch devices and illuminates it with the adaptive halo & outline.
    ========================================================================== */
-function updateLightboxContent() {
+let refreshTouchScrollFocus = null;
+
+function initTouchScrollFocusAmbient() {
+  const touchOnlyQuery = window.matchMedia("(hover: none)");
+  const visibleSlots = new Set();
+  let slotObserver = null;
+  let focusRafPending = false;
+  let activeFocusSlot = null;
+
+  function updateCenteredSlot() {
+    focusRafPending = false;
+
+    if (!touchOnlyQuery.matches || lightbox.classList.contains("open")) {
+      return;
+    }
+
+    const viewportCenter = window.innerHeight * 0.48;
+    const minBand = window.innerHeight * 0.12;
+    const maxBand = window.innerHeight * 0.88;
+
+    let bestSlot = null;
+    let bestDist = Infinity;
+
+    visibleSlots.forEach((slot) => {
+      if (!slot.isConnected) {
+        visibleSlots.delete(slot);
+        return;
+      }
+      const rect = slot.getBoundingClientRect();
+      const slotCenter = rect.top + rect.height / 2;
+      if (slotCenter < minBand || slotCenter > maxBand) return;
+
+      const dist = Math.abs(slotCenter - viewportCenter);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestSlot = slot;
+      }
+    });
+
+    if (bestSlot === activeFocusSlot) return;
+
+    if (activeFocusSlot) {
+      activeFocusSlot.classList.remove("is-ambient-active");
+    }
+
+    activeFocusSlot = bestSlot;
+
+    if (bestSlot) {
+      bestSlot.classList.add("is-ambient-active");
+      const imgEl = bestSlot.querySelector(".photo-media img");
+      if (imgEl) {
+        activatePageAmbientWash(imgEl.currentSrc || imgEl.src);
+      }
+    } else {
+      if (ambientWashA) ambientWashA.classList.remove("is-visible");
+      if (ambientWashB) ambientWashB.classList.remove("is-visible");
+    }
+  }
+
+  function observeCurrentSlots() {
+    visibleSlots.clear();
+    activeFocusSlot = null;
+
+    if (slotObserver) {
+      slotObserver.disconnect();
+    }
+
+    if (!touchOnlyQuery.matches || !("IntersectionObserver" in window)) return;
+
+    slotObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            visibleSlots.add(entry.target);
+          } else {
+            visibleSlots.delete(entry.target);
+          }
+        });
+        if (!focusRafPending) {
+          focusRafPending = true;
+          requestAnimationFrame(updateCenteredSlot);
+        }
+      },
+      { threshold: [0.15, 0.4, 0.7] }
+    );
+
+    galleryGrid.querySelectorAll(".photo-slot").forEach((slot) => slotObserver.observe(slot));
+    requestAnimationFrame(updateCenteredSlot);
+  }
+
+  refreshTouchScrollFocus = observeCurrentSlots;
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (!touchOnlyQuery.matches || focusRafPending) return;
+      focusRafPending = true;
+      requestAnimationFrame(updateCenteredSlot);
+    },
+    { passive: true }
+  );
+
+  touchOnlyQuery.addEventListener("change", () => {
+    clearAllAmbientLighting();
+    observeCurrentSlots();
+  });
+
+  observeCurrentSlots();
+}
+
+/* ==========================================================================
+   5. AUTOMATIC EXIF METADATA EXTRACTION & CACHING (Lightbox Only)
+   Parses FocalLength, FNumber, ExposureTime, and ISO on demand using exifr
+   and caches results per image path so reopening or swiping back is instant.
+   If no EXIF exists (or reading fails), the metadata pill stays hidden.
+   ========================================================================== */
+const exifCache = new Map();
+
+function formatFocalLength(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  const rounded = Number.isInteger(value) ? value : Number(value.toFixed(1));
+  return `${rounded}mm`;
+}
+
+function formatAperture(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  const rounded = Number.isInteger(value) ? value : Number(value.toFixed(1));
+  return `f/${rounded}`;
+}
+
+function formatShutterSpeed(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+
+  // Long exposures (1s or longer)
+  if (value >= 1) {
+    const secs = Number.isInteger(value) ? value : Number(value.toFixed(1));
+    return `${secs}s`;
+  }
+
+  // Fast shutter speeds expressed as clean fractions (e.g., 1/500s)
+  const inverse = 1 / value;
+  const roundedDenom = Math.round(inverse);
+  if (roundedDenom >= 2 && Math.abs(inverse - roundedDenom) <= 0.15) {
+    return `1/${roundedDenom}s`;
+  }
+
+  return `${Number(value.toFixed(1))}s`;
+}
+
+function formatIso(value) {
+  const num = Array.isArray(value) ? value[0] : value;
+  if (typeof num !== "number" || !Number.isFinite(num) || num <= 0) return null;
+  return `ISO ${Math.round(num)}`;
+}
+
+function formatExifSummary(rawExif) {
+  if (!rawExif || typeof rawExif !== "object") return null;
+
+  const parts = [
+    formatFocalLength(rawExif.FocalLength),
+    formatAperture(rawExif.FNumber),
+    formatShutterSpeed(rawExif.ExposureTime),
+    formatIso(rawExif.ISO ?? rawExif.ISOSpeedRatings),
+  ].filter(Boolean);
+
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+async function loadAndRenderExif(imageSrc) {
+  // Always hide cleanly before/during lookup so no empty pill or placeholder shows
+  lightboxExifPill.hidden = true;
+  lightboxExifText.textContent = "";
+
+  if (!imageSrc || typeof window.exifr === "undefined") return;
+
+  // Return immediately from memory cache if already parsed
+  if (exifCache.has(imageSrc)) {
+    const cached = exifCache.get(imageSrc);
+    if (
+      cached &&
+      lightbox.classList.contains("open") &&
+      lightboxImg.dataset.activeSrc === imageSrc
+    ) {
+      lightboxExifText.textContent = cached;
+      lightboxExifPill.hidden = false;
+    }
+    return;
+  }
+
+  try {
+    const raw = await window.exifr.parse(imageSrc, {
+      pick: ["FocalLength", "FNumber", "ExposureTime", "ISO", "ISOSpeedRatings"],
+    });
+    const formatted = formatExifSummary(raw);
+    exifCache.set(imageSrc, formatted);
+
+    // Ensure the user hasn't closed or swiped to another photo while parsing
+    if (
+      formatted &&
+      lightbox.classList.contains("open") &&
+      lightboxImg.dataset.activeSrc === imageSrc
+    ) {
+      lightboxExifText.textContent = formatted;
+      lightboxExifPill.hidden = false;
+    }
+  } catch {
+    // Silent fallback when EXIF is missing or unreadable
+    exifCache.set(imageSrc, null);
+  }
+}
+
+/* ==========================================================================
+   6. FULL-SCREEN LIGHTBOX (Keyboard Arrows, Esc & Mobile Swipe Gestures)
+   ========================================================================== */
+function updateLightbox() {
   const photo = visiblePhotos[currentIndex];
   if (!photo) return;
 
-  lightboxImg.src = safeImagePath(photo.src, photo.title, photo.category);
-  lightboxImg.alt = photo.description || photo.title;
+  const safeSrc = getSafeSrc(photo.src, photo.category);
+  lightboxImg.dataset.activeSrc = safeSrc;
+  lightboxImg.src = safeSrc;
+  lightboxImg.alt = `${photo.category} photograph`;
   lightboxImg.onerror = () => {
-    lightboxImg.src = createFallbackSvg(photo.title, photo.category);
+    lightboxImg.src = createFallbackSvg(photo.category);
   };
 
   lightboxCategory.textContent = photo.category;
   lightboxCounter.textContent = `${currentIndex + 1} / ${visiblePhotos.length}`;
-  lightboxTitle.textContent = photo.title;
-  lightboxDescription.textContent = photo.description || "";
 
-  // Show optional EXIF / technique note only if provided in photos.js
-  if (photo.exif) {
-    lightboxExif.textContent = photo.exif;
-    lightboxExif.hidden = false;
-  } else {
-    lightboxExif.hidden = true;
-  }
+  const multiple = visiblePhotos.length > 1;
+  lightboxPrevBtn.hidden = !multiple;
+  lightboxNextBtn.hidden = !multiple;
 
-  const hasMultiple = visiblePhotos.length > 1;
-  lightboxPrevBtn.hidden = !hasMultiple;
-  lightboxNextBtn.hidden = !hasMultiple;
+  loadAndRenderExif(safeSrc);
 }
 
 function openLightbox(index) {
   currentIndex = index;
-  updateLightboxContent();
+  updateLightbox();
   lightbox.classList.add("open");
   lightbox.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
@@ -193,43 +1376,39 @@ function closeLightbox() {
   lightbox.classList.remove("open");
   lightbox.setAttribute("aria-hidden", "true");
   document.body.style.overflow = "";
+  refreshTouchScrollFocus?.();
 }
 
 function stepPhoto(delta) {
   if (visiblePhotos.length <= 1) return;
   const total = visiblePhotos.length;
   currentIndex = (currentIndex + delta + total) % total;
-  updateLightboxContent();
+  updateLightbox();
 }
 
-// Button & backdrop click listeners
 lightboxCloseBtn.addEventListener("click", closeLightbox);
 lightboxPrevBtn.addEventListener("click", () => stepPhoto(-1));
 lightboxNextBtn.addEventListener("click", () => stepPhoto(1));
 
 lightbox.addEventListener("click", (event) => {
-  if (event.target === lightbox) {
-    closeLightbox();
-  }
+  if (event.target === lightbox) closeLightbox();
 });
 
-// Desktop keyboard navigation (Escape, Left Arrow, Right Arrow)
+// Desktop keyboard navigation
 document.addEventListener("keydown", (event) => {
   if (!lightbox.classList.contains("open")) return;
-
   if (event.key === "Escape") closeLightbox();
   if (event.key === "ArrowLeft") stepPhoto(-1);
   if (event.key === "ArrowRight") stepPhoto(1);
 });
 
-// Mobile touchscreen swipe gestures (Left swipe = next, Right swipe = previous)
+// Mobile left/right swipe gestures
 let touchStartX = 0;
 let touchStartY = 0;
 
-lightboxContent.addEventListener(
+lightboxStage.addEventListener(
   "touchstart",
   (event) => {
-    // Ignore multi-finger pinch-zoom gestures
     if (event.touches.length !== 1) return;
     touchStartX = event.touches[0].clientX;
     touchStartY = event.touches[0].clientY;
@@ -237,7 +1416,7 @@ lightboxContent.addEventListener(
   { passive: true }
 );
 
-lightboxContent.addEventListener(
+lightboxStage.addEventListener(
   "touchend",
   (event) => {
     if (!lightbox.classList.contains("open") || event.changedTouches.length !== 1) return;
@@ -245,21 +1424,532 @@ lightboxContent.addEventListener(
     const dx = event.changedTouches[0].clientX - touchStartX;
     const dy = event.changedTouches[0].clientY - touchStartY;
 
-    // Trigger only if horizontal swipe distance > 45px and clearly more horizontal than vertical
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
-      if (dx < 0) {
-        stepPhoto(1); // Swiped left -> next photo
-      } else {
-        stepPhoto(-1); // Swiped right -> previous photo
-      }
+      stepPhoto(dx < 0 ? 1 : -1);
     }
   },
   { passive: true }
 );
 
 /* ==========================================================================
-   5. INITIALIZE ON PAGE LOAD
+   7. HERO GLASS SHEEN, TYPEWRITER TAGLINE & ACTIVE NAV HIGHLIGHTING
    ========================================================================== */
+function initWordmarkSheen() {
+  if (!heroSection || !heroWordmark) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  heroSection.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch") return;
+    const rect = heroWordmark.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * 100;
+    const y = ((event.clientY - rect.top) / rect.height) * 100;
+    heroWordmark.style.setProperty("--sheen-x", `${Math.max(-20, Math.min(120, x))}%`);
+    heroWordmark.style.setProperty("--sheen-y", `${Math.max(-20, Math.min(120, y))}%`);
+  });
+
+  heroSection.addEventListener("pointerleave", () => {
+    heroWordmark.style.setProperty("--sheen-x", "50%");
+    heroWordmark.style.setProperty("--sheen-y", "35%");
+  });
+}
+
+function initHeroTypewriter() {
+  if (!heroTypewriter || HERO_TAGLINES.length === 0) return;
+
+  // Show a static phrase when reduced motion is preferred
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    heroTypewriter.textContent = HERO_TAGLINES[0];
+    return;
+  }
+
+  let phraseIndex = 0;
+  let charIndex = HERO_TAGLINES[0].length;
+  let isDeleting = false;
+
+  heroTypewriter.textContent = HERO_TAGLINES[0];
+
+  function tick() {
+    const currentPhrase = HERO_TAGLINES[phraseIndex];
+
+    if (!isDeleting) {
+      if (charIndex < currentPhrase.length) {
+        charIndex += 1;
+        heroTypewriter.textContent = currentPhrase.slice(0, charIndex);
+        setTimeout(tick, TYPEWRITER_TYPE_MS);
+      } else {
+        isDeleting = true;
+        setTimeout(tick, TYPEWRITER_PAUSE_MS);
+      }
+    } else if (charIndex > 0) {
+      charIndex -= 1;
+      heroTypewriter.textContent = currentPhrase.slice(0, charIndex);
+      setTimeout(tick, TYPEWRITER_DELETE_MS);
+    } else {
+      isDeleting = false;
+      phraseIndex = (phraseIndex + 1) % HERO_TAGLINES.length;
+      setTimeout(tick, TYPEWRITER_GAP_MS);
+    }
+  }
+
+  // Start after pausing on the initial phrase
+  setTimeout(() => {
+    isDeleting = true;
+    tick();
+  }, TYPEWRITER_PAUSE_MS);
+}
+
+function initNavController() {
+  if (!navbar || !navDroplet || !navLinks) return;
+
+  const links = [...navLinks.querySelectorAll("a[href^='#']")];
+  const sections = links
+    .map((link) => ({
+      link,
+      section: document.querySelector(link.getAttribute("href")),
+    }))
+    .filter((entry) => Boolean(entry.section));
+
+  // Order sections by vertical page position (Home -> Gallery -> About -> Contact)
+  // so scroll-spy evaluates top-to-bottom regardless of nav tab order.
+  function getOrderedSections() {
+    return [...sections].sort(
+      (a, b) => a.section.getBoundingClientRect().top - b.section.getBoundingClientRect().top
+    );
+  }
+
+  let isScrollSpyLocked = false;
+  let scrollSpyLockTimer = null;
+  let suppressScrollSpyUntil = 0;
+  let scrollRafPending = false;
+
+  function releaseScrollSpyLock() {
+    clearTimeout(scrollSpyLockTimer);
+    scrollSpyLockTimer = null;
+    isScrollSpyLocked = false;
+    // Brief grace window prevents immediate observer/scroll overwrite right after landing
+    suppressScrollSpyUntil = performance.now() + 90;
+  }
+
+  navPill = new LiquidGlassPill({
+    shell: navbar,
+    droplet: navDroplet,
+    itemSelector: ".nav-links a",
+    activeClass: "is-active",
+    useAriaPressed: false,
+    onSelect: (linkEl) => {
+      const targetId = linkEl.getAttribute("href");
+      const targetSection = targetId ? document.querySelector(targetId) : null;
+      if (!targetSection) return;
+
+      // Lock scroll-spy cleanly until smooth scroll finishes (scrollend + fallback)
+      clearTimeout(scrollSpyLockTimer);
+      isScrollSpyLocked = true;
+      scrollSpyLockTimer = setTimeout(releaseScrollSpyLock, 1200);
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      targetSection.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+      if (reducedMotion) {
+        releaseScrollSpyLock();
+      }
+    },
+  });
+
+  // Position the nav droplet cleanly on initial load
+  requestAnimationFrame(() => {
+    const initialLink = navLinks.querySelector("a.is-active") || links[0];
+    navPill.setActive(initialLink, { instant: true });
+  });
+
+  function getActiveSectionEntry() {
+    const ordered = getOrderedSections();
+    if (ordered.length === 0) return null;
+
+    if (window.scrollY <= 24) {
+      return ordered[0];
+    }
+
+    const atBottom =
+      window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+    if (atBottom) {
+      return ordered[ordered.length - 1];
+    }
+
+    // Deterministic trigger line ~30% down from the top of the viewport
+    const triggerY = window.innerHeight * 0.30;
+    for (const entry of ordered) {
+      const rect = entry.section.getBoundingClientRect();
+      if (rect.top <= triggerY && rect.bottom > triggerY) {
+        return entry;
+      }
+    }
+
+    let fallback = ordered[0];
+    for (const entry of ordered) {
+      if (entry.section.getBoundingClientRect().top <= triggerY) {
+        fallback = entry;
+      }
+    }
+    return fallback;
+  }
+
+  function updateActiveSectionFromScroll() {
+    scrollRafPending = false;
+    if (
+      isScrollSpyLocked ||
+      performance.now() < suppressScrollSpyUntil ||
+      navPill.isPressed
+    ) {
+      return;
+    }
+
+    const currentEntry = getActiveSectionEntry();
+    if (currentEntry && currentEntry.link !== navPill.activeItem) {
+      navPill.setActive(currentEntry.link);
+    }
+  }
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrollRafPending) return;
+      scrollRafPending = true;
+      requestAnimationFrame(updateActiveSectionFromScroll);
+    },
+    { passive: true }
+  );
+
+  // Release scroll-spy lock cleanly once smooth scroll finishes without overwriting landed tab
+  window.addEventListener("scrollend", () => {
+    if (isScrollSpyLocked) {
+      releaseScrollSpyLock();
+    }
+  });
+}
+
+/* ==========================================================================
+   8. CONTACT BOX LIQUID RIPPLE CANVAS & INTERACTIVE GLASS TABS
+   ========================================================================== */
+function initContactRipples() {
+  if (!contactPanel || !contactRippleCanvas) return;
+
+  const ctx = contactRippleCanvas.getContext("2d");
+  if (!ctx) return;
+
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const ripples = [];
+  let rafId = null;
+  let lastSpawnX = -999;
+  let lastSpawnY = -999;
+  let panelWidth = 0;
+  let panelHeight = 0;
+
+  function resizeCanvas() {
+    const rect = contactPanel.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    panelWidth = rect.width;
+    panelHeight = rect.height;
+    contactRippleCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    contactRippleCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resizeCanvas();
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(resizeCanvas).observe(contactPanel);
+  } else {
+    window.addEventListener("resize", resizeCanvas);
+  }
+
+  function updatePanelPointerGlow(clientX, clientY, visible) {
+    const rect = contactPanel.getBoundingClientRect();
+    const px = ((clientX - rect.left) / Math.max(rect.width, 1)) * 100;
+    const py = ((clientY - rect.top) / Math.max(rect.height, 1)) * 100;
+    contactPanel.style.setProperty("--pointer-x", `${px.toFixed(2)}%`);
+    contactPanel.style.setProperty("--pointer-y", `${py.toFixed(2)}%`);
+    contactPanel.style.setProperty("--contact-glow-opacity", visible ? "1" : "0");
+  }
+
+  function drawFrame(now) {
+    ctx.clearRect(0, 0, panelWidth, panelHeight);
+
+    for (let i = ripples.length - 1; i >= 0; i -= 1) {
+      const ripple = ripples[i];
+      const elapsed = now - ripple.startTime;
+      const progress = elapsed / CONTACT_RIPPLE_DURATION_MS;
+
+      if (progress >= 1) {
+        ripples.splice(i, 1);
+        continue;
+      }
+
+      // Smooth ease-out expansion with calm water-like deceleration
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const radius = 10 + eased * ripple.maxRadius;
+
+      // Soft ramp-in followed by gentle long decay
+      const fade =
+        Math.min(progress / 0.12, 1) * Math.pow(1 - progress, 1.35) * CONTACT_RIPPLE_INTENSITY;
+
+      if (fade <= 0.002) continue;
+
+      // Soft inner refraction glow
+      const glow = ctx.createRadialGradient(
+        ripple.x,
+        ripple.y,
+        Math.max(0, radius * 0.55),
+        ripple.x,
+        ripple.y,
+        radius
+      );
+      glow.addColorStop(0, "rgba(180, 220, 255, 0)");
+      glow.addColorStop(0.75, `rgba(180, 220, 255, ${(fade * 0.18).toFixed(4)})`);
+      glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(ripple.x, ripple.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate translucent glass ring
+      ctx.strokeStyle = `rgba(225, 240, 255, ${(fade * 0.62).toFixed(4)})`;
+      ctx.lineWidth = Math.max(0.8, 1.7 - progress * 0.9);
+      ctx.beginPath();
+      ctx.arc(ripple.x, ripple.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Subtle upper-left specular highlight arc
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(fade * 0.95).toFixed(4)})`;
+      ctx.lineWidth = Math.max(0.7, 1.4 - progress * 0.7);
+      ctx.beginPath();
+      ctx.arc(ripple.x, ripple.y, radius, -Math.PI * 0.85, -Math.PI * 0.18);
+      ctx.stroke();
+    }
+
+    // Automatically stop the animation loop when zero ripples remain (0% idle CPU)
+    if (ripples.length > 0) {
+      rafId = requestAnimationFrame(drawFrame);
+    } else {
+      ctx.clearRect(0, 0, panelWidth, panelHeight);
+      rafId = null;
+    }
+  }
+
+  function spawnRipple(clientX, clientY, boost = 1) {
+    if (reducedMotionQuery.matches) return;
+
+    const rect = contactPanel.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+
+    if (ripples.length >= CONTACT_RIPPLE_MAX) {
+      ripples.shift();
+    }
+
+    const baseRadius = Math.min(Math.max(rect.width * 0.34, 150), 260);
+    ripples.push({
+      x,
+      y,
+      startTime: performance.now(),
+      maxRadius: baseRadius * boost,
+    });
+
+    if (rafId === null) {
+      rafId = requestAnimationFrame(drawFrame);
+    }
+  }
+
+  contactPanel.addEventListener("pointerenter", (event) => {
+    updatePanelPointerGlow(event.clientX, event.clientY, true);
+    const rect = contactPanel.getBoundingClientRect();
+    lastSpawnX = event.clientX - rect.left;
+    lastSpawnY = event.clientY - rect.top;
+    if (event.pointerType !== "touch") {
+      spawnRipple(event.clientX, event.clientY, 0.95);
+    }
+  });
+
+  contactPanel.addEventListener("pointermove", (event) => {
+    updatePanelPointerGlow(event.clientX, event.clientY, true);
+    if (reducedMotionQuery.matches) return;
+
+    const rect = contactPanel.getBoundingClientRect();
+    const localX = event.clientX - rect.left;
+    const localY = event.clientY - rect.top;
+    const movedDist = Math.hypot(localX - lastSpawnX, localY - lastSpawnY);
+
+    // Distance-throttled waves prevent noisy spam when moving quickly
+    if (movedDist >= CONTACT_RIPPLE_STEP_PX) {
+      lastSpawnX = localX;
+      lastSpawnY = localY;
+      spawnRipple(event.clientX, event.clientY, 0.85);
+    }
+  });
+
+  contactPanel.addEventListener("pointerdown", (event) => {
+    updatePanelPointerGlow(event.clientX, event.clientY, true);
+    spawnRipple(event.clientX, event.clientY, 1.12);
+  });
+
+  contactPanel.addEventListener("pointerleave", () => {
+    contactPanel.style.setProperty("--contact-glow-opacity", "0");
+    lastSpawnX = -999;
+    lastSpawnY = -999;
+  });
+}
+
+function initContactTabs() {
+  const tabs = document.querySelectorAll(".contact-pill-tab");
+  if (tabs.length === 0) return;
+
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  tabs.forEach((tab) => {
+    let isPressed = false;
+
+    function updateSurfaceSheen(clientX, clientY) {
+      const rect = tab.getBoundingClientRect();
+      const px = ((clientX - rect.left) / Math.max(rect.width, 1)) * 100;
+      const py = ((clientY - rect.top) / Math.max(rect.height, 1)) * 100;
+      tab.style.setProperty("--pointer-x", `${Math.max(-20, Math.min(120, px))}%`);
+      tab.style.setProperty("--pointer-y", `${Math.max(-20, Math.min(120, py))}%`);
+
+      if (isPressed && !reducedMotionQuery.matches) {
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const driftX = Math.max(-6, Math.min(6, (clientX - centerX) * 0.16));
+        const driftY = Math.max(-4, Math.min(4, (clientY - centerY) * 0.16));
+        tab.style.setProperty("--tab-tx", `${driftX.toFixed(2)}px`);
+        tab.style.setProperty("--tab-ty", `${driftY.toFixed(2)}px`);
+      }
+    }
+
+    function resetPress() {
+      if (!isPressed) return;
+      isPressed = false;
+      tab.classList.remove("is-pressed");
+      tab.style.setProperty("--tab-tx", "0px");
+      tab.style.setProperty("--tab-ty", "0px");
+    }
+
+    tab.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      isPressed = true;
+      tab.classList.add("is-pressed");
+      updateSurfaceSheen(event.clientX, event.clientY);
+
+      if (typeof navigator.vibrate === "function") {
+        navigator.vibrate(8);
+      }
+    });
+
+    tab.addEventListener("pointermove", (event) => {
+      updateSurfaceSheen(event.clientX, event.clientY);
+    });
+
+    tab.addEventListener("pointerup", resetPress);
+    tab.addEventListener("pointercancel", resetPress);
+    tab.addEventListener("pointerleave", resetPress);
+  });
+}
+
+function initHeroExploreBtn() {
+  if (!heroExploreBtn) return;
+
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let isPressed = false;
+  let touchGlowTimer = null;
+
+  function updateSurfacePhysics(clientX, clientY) {
+    const rect = heroExploreBtn.getBoundingClientRect();
+    const px = ((clientX - rect.left) / Math.max(rect.width, 1)) * 100;
+    const py = ((clientY - rect.top) / Math.max(rect.height, 1)) * 100;
+    heroExploreBtn.style.setProperty("--pointer-x", `${Math.max(-20, Math.min(120, px))}%`);
+    heroExploreBtn.style.setProperty("--pointer-y", `${Math.max(-20, Math.min(120, py))}%`);
+
+    if (isPressed && !reducedMotionQuery.matches) {
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const driftX = Math.max(-6, Math.min(6, (clientX - centerX) * 0.16));
+      const driftY = Math.max(-4, Math.min(4, (clientY - centerY) * 0.16));
+      heroExploreBtn.style.setProperty("--btn-tx", `${driftX.toFixed(2)}px`);
+      heroExploreBtn.style.setProperty("--btn-ty", `${driftY.toFixed(2)}px`);
+    }
+  }
+
+  function resetPress() {
+    if (!isPressed) return;
+    isPressed = false;
+    heroExploreBtn.classList.remove("is-pressed");
+    heroExploreBtn.style.setProperty("--btn-tx", "0px");
+    heroExploreBtn.style.setProperty("--btn-ty", "0px");
+  }
+
+  heroExploreBtn.addEventListener("pointerenter", (event) => {
+    updateSurfacePhysics(event.clientX, event.clientY);
+  });
+
+  heroExploreBtn.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    clearTimeout(touchGlowTimer);
+    isPressed = true;
+    heroExploreBtn.classList.add("is-pressed");
+    updateSurfacePhysics(event.clientX, event.clientY);
+
+    if (event.pointerType !== "mouse" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(8);
+    }
+  });
+
+  heroExploreBtn.addEventListener("pointermove", (event) => {
+    updateSurfacePhysics(event.clientX, event.clientY);
+  });
+
+  heroExploreBtn.addEventListener("pointerup", (event) => {
+    const wasTouch = event.pointerType !== "mouse";
+    resetPress();
+
+    // Let touch taps pulse the white edge glow cleanly before calm fade-out
+    if (wasTouch) {
+      clearTimeout(touchGlowTimer);
+      heroExploreBtn.classList.add("is-touch-glow");
+      touchGlowTimer = setTimeout(() => {
+        heroExploreBtn.classList.remove("is-touch-glow");
+      }, 240);
+    }
+  });
+
+  heroExploreBtn.addEventListener("pointercancel", resetPress);
+  heroExploreBtn.addEventListener("pointerleave", resetPress);
+}
+
+function syncAllDroplets() {
+  navPill?.syncLayout();
+  filterPill?.syncLayout();
+  const nextColCount = getMasonryColumnCount();
+  if (nextColCount !== activeMasonryColCount && visiblePhotos.length > 0) {
+    layoutVisiblePhotosInMasonry();
+    refreshTouchScrollFocus?.();
+  }
+}
+
+window.addEventListener("resize", syncAllDroplets);
+window.addEventListener("orientationchange", () => {
+  setTimeout(syncAllDroplets, 120);
+});
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(syncAllDroplets);
+}
+
 document.getElementById("year").textContent = new Date().getFullYear();
-buildFilterButtons();
+
+initHeroSlideshow();
+initHeroAmbientScrollFade();
+initWordmarkSheen();
+initHeroTypewriter();
+initHeroExploreBtn();
+initNavController();
+initContactRipples();
+initContactTabs();
+buildFilterBar();
 renderGallery();
+initTouchScrollFocusAmbient();
