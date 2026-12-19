@@ -36,28 +36,6 @@ if ("scrollRestoration" in history) {
   history.scrollRestoration = "manual";
 }
 
-// Temporary mobile isolation flags (?test=no-backdrop|no-svg|no-mask|no-glow|no-canvas|no-hero-anim)
-// Does nothing when ?test= is absent so normal visitors see the full experience.
-const activeTestFlags = new Set(
-  (new URLSearchParams(window.location.search).get("test") || "")
-    .split(",")
-    .map((flag) => flag.trim().toLowerCase())
-    .filter(Boolean)
-);
-const ALLOWED_TEST_FLAGS = new Set([
-  "no-backdrop",
-  "no-svg",
-  "no-mask",
-  "no-glow",
-  "no-canvas",
-  "no-hero-anim",
-]);
-activeTestFlags.forEach((flag) => {
-  if (ALLOWED_TEST_FLAGS.has(flag)) {
-    document.documentElement.classList.add(`test-${flag}`);
-  }
-});
-
 // Keep CSS crossfade variable synchronized with HERO_FADE_DURATION_MS
 document.documentElement.style.setProperty(
   "--hero-fade-duration",
@@ -67,8 +45,6 @@ document.documentElement.style.setProperty(
 // Enable SVG backdrop-filter refraction strictly on desktop browsers that support it cleanly
 // (Small desktop droplets use url(#...); mobile & wide panels stay on frosted blur/saturate)
 if (
-  !activeTestFlags.has("no-svg") &&
-  !activeTestFlags.has("no-backdrop") &&
   typeof window.chrome !== "undefined" &&
   window.matchMedia("(hover: hover) and (min-width: 769px)").matches &&
   CSS.supports("backdrop-filter", "blur(10px) url(#liquid-glass-refraction)")
@@ -208,18 +184,15 @@ function initHeroSlideshow() {
   const firstSrc = getHeroSlideSrc(first);
   const firstAmbSrc = getHeroAmbientSrc(first);
   heroSlideA.src = firstSrc;
-  heroSlideA.classList.add("is-active");
-  if (!activeTestFlags.has("no-hero-anim")) {
-    heroSlideA.classList.add("is-drifting");
-  }
+  heroSlideA.classList.add("is-active", "is-drifting");
 
-  // Keep the full-site hero ambient backdrop synced using ultra-tiny glow thumbnail
+  // Keep the full-site hero ambient backdrop synced using pre-blurred ~160px glow asset
   if (heroAmbientA) {
     heroAmbientA.src = firstAmbSrc;
     heroAmbientA.classList.add("is-active");
   }
 
-  if (heroPhotos.length <= 1 || activeTestFlags.has("no-hero-anim")) return;
+  if (heroPhotos.length <= 1) return;
 
   // Preload the upcoming photo right away
   const second = heroPhotos[1];
@@ -228,7 +201,7 @@ function initHeroSlideshow() {
 
   setInterval(() => {
     // Pause slideshow completely when scrolled out of view or tab is hidden
-    if (!isHeroInView || document.hidden || activeTestFlags.has("no-hero-anim")) return;
+    if (!isHeroInView || document.hidden) return;
 
     const nextIndex = (currentHeroIndex + 1) % heroPhotos.length;
     const nextPhoto = heroPhotos[nextIndex];
@@ -328,18 +301,15 @@ function initHeroAmbientScrollFade() {
   }
 
   function updateHeroAmbientOpacity(scrollY = window.scrollY) {
-    if (activeTestFlags.has("no-hero-anim") || activeTestFlags.has("no-glow")) return;
     const fadeDist = Math.max(HERO_AMBIENT_FADE_DISTANCE_PX, 1);
     const progress = Math.min(Math.max(scrollY / fadeDist, 0), 1);
     const nextOpacity = cachedHeroMaxOpacity * (1 - progress);
 
     if (Math.abs(nextOpacity - lastWrittenOpacity) >= 0.002) {
       lastWrittenOpacity = nextOpacity;
-      document.documentElement.style.setProperty(
-        "--hero-ambient-opacity",
-        nextOpacity.toFixed(3)
-      );
       if (heroAmbientBg) {
+        // Write opacity directly on #hero-ambient-bg so scrolling never invalidates :root styles
+        heroAmbientBg.style.opacity = nextOpacity.toFixed(3);
         heroAmbientBg.classList.toggle("is-hidden", nextOpacity <= 0.002);
       }
     }
@@ -379,11 +349,82 @@ function activatePageAmbientWash(imageSrc) {
 
 function clearAllAmbientLighting() {
   galleryGrid
-    .querySelectorAll(".photo-slot.is-ambient-active")
-    .forEach((slot) => slot.classList.remove("is-ambient-active"));
+    .querySelectorAll(".photo-slot.is-ambient-active, .photo-slot.is-rim-leaving")
+    .forEach((slot) => deactivateCardAmbient(slot, { immediate: true }));
 
   if (ambientWashA) ambientWashA.classList.remove("is-visible");
   if (ambientWashB) ambientWashB.classList.remove("is-visible");
+}
+
+// Lazy mount/remove .photo-rim so idle gallery cards hold zero extra <img> elements or live blur filters
+const rimCleanupTimers = new WeakMap();
+
+function activateCardAmbient(slot) {
+  if (!slot) return;
+  const pendingTimer = rimCleanupTimers.get(slot);
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    rimCleanupTimers.delete(slot);
+  }
+  slot.classList.remove("is-rim-leaving");
+
+  const card = slot.querySelector(".photo-card");
+  if (card && !card.querySelector(".photo-rim")) {
+    const rimSrc = slot.dataset.rimSrc;
+    const fullSrc = slot.dataset.fullSrc;
+    if (rimSrc) {
+      const rimImg = document.createElement("img");
+      rimImg.className = "photo-rim";
+      rimImg.src = rimSrc;
+      rimImg.alt = "";
+      rimImg.setAttribute("aria-hidden", "true");
+      rimImg.decoding = "async";
+      rimImg.addEventListener(
+        "error",
+        () => {
+          if (fullSrc && rimImg.src !== fullSrc) rimImg.src = fullSrc;
+        },
+        { once: true }
+      );
+      card.insertBefore(rimImg, card.firstChild);
+    }
+  }
+
+  slot.classList.add("is-ambient-active");
+}
+
+function deactivateCardAmbient(slot, { immediate = false } = {}) {
+  if (!slot) return;
+  const pendingTimer = rimCleanupTimers.get(slot);
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    rimCleanupTimers.delete(slot);
+  }
+
+  slot.classList.remove("is-ambient-active", "is-settled-focus");
+
+  const rimImg = slot.querySelector(".photo-rim");
+  if (!rimImg) {
+    slot.classList.remove("is-rim-leaving");
+    return;
+  }
+
+  if (immediate) {
+    slot.classList.remove("is-rim-leaving");
+    rimImg.remove();
+    return;
+  }
+
+  slot.classList.add("is-rim-leaving");
+  const fadeOutMs = parseCssDurationMs("--ambient-fade-out", 850);
+  const timer = setTimeout(() => {
+    rimCleanupTimers.delete(slot);
+    if (!slot.classList.contains("is-ambient-active")) {
+      slot.classList.remove("is-rim-leaving");
+      slot.querySelector(".photo-rim")?.remove();
+    }
+  }, fadeOutMs + 60);
+  rimCleanupTimers.set(slot, timer);
 }
 
 /* ==========================================================================
@@ -1026,15 +1067,17 @@ function getOrCreateCardSlot(photo) {
   const initialRatio =
     photo.w && photo.h ? photo.w / photo.h : INITIAL_ASPECT_RATIOS[photo.src] || 1.333;
 
-  // Outer slot holds the tiny glow thumbnail aura (behind) + crisp card (front)
+  // Outer slot holds the pre-blurred glow backdrop (behind) + crisp card (front)
   const slot = document.createElement("div");
   slot.className = "photo-slot";
   slot.dataset.ratio = initialRatio.toFixed(4);
   slot.dataset.glowSrc = glowSrc;
+  slot.dataset.rimSrc = gridSrc;
+  slot.dataset.fullSrc = fullSrc;
   slot.style.aspectRatio =
     photo.w && photo.h ? `${photo.w} / ${photo.h}` : String(initialRatio);
 
-  // Ultra-tiny 64px thumbnail (~1.3 KB) for blurred ambient halo (1000x cheaper than full-res clone)
+  // Pre-blurred ~160px ambient glow asset (~2 KB, zero live CSS blur filter)
   const auraImg = document.createElement("img");
   auraImg.className = "photo-aura";
   auraImg.src = glowSrc;
@@ -1054,22 +1097,6 @@ function getOrCreateCardSlot(photo) {
   card.type = "button";
   card.className = "photo-card";
   card.setAttribute("aria-label", `Open ${photo.category} photograph in lightbox`);
-
-  // Concentrated adaptive outline layer uses lightweight grid copy instead of 2000px full-res
-  const rimImg = document.createElement("img");
-  rimImg.className = "photo-rim";
-  rimImg.src = gridSrc;
-  rimImg.alt = "";
-  rimImg.setAttribute("aria-hidden", "true");
-  rimImg.decoding = "async";
-  rimImg.loading = "lazy";
-  rimImg.addEventListener(
-    "error",
-    () => {
-      if (rimImg.src !== fullSrc) rimImg.src = fullSrc;
-    },
-    { once: true }
-  );
 
   // Crisp unblurred photo frame using responsive srcset (grid copy on cards, full-res in lightbox)
   const media = document.createElement("div");
@@ -1117,21 +1144,22 @@ function getOrCreateCardSlot(photo) {
     const fallback = createFallbackSvg(photo.category);
     img.src = fallback;
     auraImg.src = fallback;
-    rimImg.src = fallback;
+    const activeRim = card.querySelector(".photo-rim");
+    if (activeRim) activeRim.src = fallback;
   });
 
   media.appendChild(img);
-  card.append(rimImg, media);
+  card.append(media);
 
-  // Trigger adaptive ambient glow on pointer hover (mouse/pen) using ultra-tiny glow thumbnail
+  // Trigger adaptive ambient glow + lazy rim on pointer hover (mouse/pen)
   card.addEventListener("pointerenter", (event) => {
     if (event.pointerType === "touch") return;
-    slot.classList.add("is-ambient-active");
+    activateCardAmbient(slot);
     activatePageAmbientWash(slot.dataset.glowSrc || glowSrc);
   });
 
   card.addEventListener("pointerleave", () => {
-    slot.classList.remove("is-ambient-active");
+    deactivateCardAmbient(slot);
     if (!galleryGrid.querySelector(".photo-slot.is-ambient-active")) {
       if (ambientWashA) ambientWashA.classList.remove("is-visible");
       if (ambientWashB) ambientWashB.classList.remove("is-visible");
@@ -1376,17 +1404,20 @@ function renderGallery({ skipCountUpdate = false } = {}) {
 let refreshTouchScrollFocus = null;
 
 function initTouchScrollFocusAmbient() {
-  if (activeTestFlags.has("no-glow")) return;
   const touchOnlyQuery = window.matchMedia("(hover: none)");
   const visibleSlots = new Set();
   const TOUCH_FOCUS_SETTLE_MS = 130;
+  const TOUCH_SCALE_SETTLE_MS = 200;
   let slotObserver = null;
   let focusSettleTimer = null;
+  let scaleSettleTimer = null;
   let activeFocusSlot = null;
 
   function clearActiveFocusSlot() {
+    clearTimeout(scaleSettleTimer);
+    scaleSettleTimer = null;
     if (activeFocusSlot) {
-      activeFocusSlot.classList.remove("is-ambient-active");
+      deactivateCardAmbient(activeFocusSlot);
       activeFocusSlot = null;
     }
     if (ambientWashA) ambientWashA.classList.remove("is-visible");
@@ -1425,14 +1456,15 @@ function initTouchScrollFocusAmbient() {
 
     if (bestSlot === activeFocusSlot) return;
 
+    clearTimeout(scaleSettleTimer);
     if (activeFocusSlot) {
-      activeFocusSlot.classList.remove("is-ambient-active");
+      deactivateCardAmbient(activeFocusSlot);
     }
 
     activeFocusSlot = bestSlot;
 
     if (bestSlot) {
-      bestSlot.classList.add("is-ambient-active");
+      activateCardAmbient(bestSlot);
       const glowSrc = bestSlot.dataset.glowSrc;
       if (glowSrc) {
         activatePageAmbientWash(glowSrc);
@@ -1442,6 +1474,12 @@ function initTouchScrollFocusAmbient() {
           activatePageAmbientWash(imgEl.currentSrc || imgEl.src);
         }
       }
+      // Subtle image scale strictly after scroll has settled >180ms to avoid tile re-rasterization
+      scaleSettleTimer = setTimeout(() => {
+        if (bestSlot === activeFocusSlot && touchOnlyQuery.matches) {
+          bestSlot.classList.add("is-settled-focus");
+        }
+      }, TOUCH_SCALE_SETTLE_MS);
     } else {
       if (ambientWashA) ambientWashA.classList.remove("is-visible");
       if (ambientWashB) ambientWashB.classList.remove("is-visible");
@@ -1450,6 +1488,9 @@ function initTouchScrollFocusAmbient() {
 
   function scheduleTouchFocusSettle(velocityPxPerMs = 0) {
     if (!touchOnlyQuery.matches) return;
+
+    clearTimeout(scaleSettleTimer);
+    activeFocusSlot?.classList.remove("is-settled-focus");
 
     // During fast/abrupt flings, drop trailing halo immediately and wait until scroll settles
     if (velocityPxPerMs > 1.25 && activeFocusSlot) {
@@ -1914,7 +1955,7 @@ function initNavController() {
    8. CONTACT BOX LIQUID RIPPLE CANVAS & INTERACTIVE GLASS TABS
    ========================================================================== */
 function initContactRipples() {
-  if (!contactPanel || !contactRippleCanvas || activeTestFlags.has("no-canvas")) return;
+  if (!contactPanel || !contactRippleCanvas) return;
 
   const ctx = contactRippleCanvas.getContext("2d");
   if (!ctx) return;
