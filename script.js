@@ -37,10 +37,11 @@ document.documentElement.style.setProperty(
   `${HERO_FADE_DURATION_MS}ms`
 );
 
-// Enable SVG backdrop-filter refraction only in browsers that support it cleanly
-// (Chromium browsers support url(#...) inside backdrop-filter; others fall back to blur/saturate)
+// Enable SVG backdrop-filter refraction strictly on desktop browsers that support it cleanly
+// (Small desktop droplets use url(#...); mobile & wide panels stay on frosted blur/saturate)
 if (
   typeof window.chrome !== "undefined" &&
+  window.matchMedia("(hover: hover) and (min-width: 769px)").matches &&
   CSS.supports("backdrop-filter", "blur(10px) url(#liquid-glass-refraction)")
 ) {
   document.documentElement.classList.add("supports-refraction");
@@ -48,6 +49,7 @@ if (
 
 // DOM References
 const heroSection = document.getElementById("hero");
+const heroAmbientBg = document.getElementById("hero-ambient-bg");
 const heroWordmark = document.getElementById("hero-wordmark");
 const heroTypewriter = document.getElementById("hero-typewriter");
 const heroExploreBtn = document.getElementById("hero-explore-btn");
@@ -195,40 +197,88 @@ function initHeroSlideshow() {
 }
 
 /* ==========================================================================
-   1B. HERO AMBIENT SCROLL FADE (YouTube Ambient Mode Style)
-   Lightweight rAF-throttled scroll listener updates --hero-ambient-opacity
-   smoothly from max opacity at the top down to 0 as you scroll down.
+   1B. UNIFIED PASSIVE SCROLL COORDINATOR & HERO AMBIENT SCROLL FADE
+   Single rAF-throttled passive scroll listener drives:
+   - Hero ambient background fade (with visibility hidden at 0 opacity)
+   - Cached-position navbar scroll-spy (zero getBoundingClientRect during scroll)
+   - Velocity-gated mobile scroll-focus glow
    ========================================================================== */
-function initHeroAmbientScrollFade() {
-  let scrollTickPending = false;
+let onScrollHeroAmbient = null;
+let onScrollNavSpy = null;
+let onScrollTouchFocus = null;
+let refreshHeroAmbientCache = null;
+let refreshNavSectionCache = null;
 
-  function updateHeroAmbientOpacity() {
-    scrollTickPending = false;
-    const cssMax = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue("--hero-ambient-max-opacity")
-    );
-    const maxOpacity = Number.isFinite(cssMax) ? cssMax : HERO_AMBIENT_MAX_OPACITY;
-    const fadeDist = Math.max(HERO_AMBIENT_FADE_DISTANCE_PX, 1);
-    const progress = Math.min(Math.max(window.scrollY / fadeDist, 0), 1);
-    const nextOpacity = maxOpacity * (1 - progress);
+function initMasterScrollLoop() {
+  let scrollRafPending = false;
+  let lastScrollY = window.scrollY;
+  let lastFrameTime = performance.now();
 
-    document.documentElement.style.setProperty(
-      "--hero-ambient-opacity",
-      nextOpacity.toFixed(3)
-    );
+  function runScrollFrame() {
+    scrollRafPending = false;
+    const now = performance.now();
+    const scrollY = window.scrollY;
+    const dt = Math.max(now - lastFrameTime, 8);
+    const deltaY = scrollY - lastScrollY;
+    const velocityPxPerMs = Math.abs(deltaY) / dt;
+
+    lastScrollY = scrollY;
+    lastFrameTime = now;
+
+    onScrollHeroAmbient?.(scrollY);
+    onScrollNavSpy?.(scrollY);
+    onScrollTouchFocus?.(velocityPxPerMs);
   }
-
-  updateHeroAmbientOpacity();
 
   window.addEventListener(
     "scroll",
     () => {
-      if (scrollTickPending) return;
-      scrollTickPending = true;
-      requestAnimationFrame(updateHeroAmbientOpacity);
+      if (scrollRafPending) return;
+      scrollRafPending = true;
+      requestAnimationFrame(runScrollFrame);
     },
     { passive: true }
   );
+}
+
+function initHeroAmbientScrollFade() {
+  let cachedHeroMaxOpacity = HERO_AMBIENT_MAX_OPACITY;
+  let lastWrittenOpacity = -1;
+
+  function readHeroMaxOpacity() {
+    const cssMax = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue("--hero-ambient-max-opacity")
+    );
+    cachedHeroMaxOpacity = Number.isFinite(cssMax) ? cssMax : HERO_AMBIENT_MAX_OPACITY;
+  }
+
+  function updateHeroAmbientOpacity(scrollY = window.scrollY) {
+    const fadeDist = Math.max(HERO_AMBIENT_FADE_DISTANCE_PX, 1);
+    const progress = Math.min(Math.max(scrollY / fadeDist, 0), 1);
+    const nextOpacity = cachedHeroMaxOpacity * (1 - progress);
+
+    if (Math.abs(nextOpacity - lastWrittenOpacity) >= 0.002) {
+      lastWrittenOpacity = nextOpacity;
+      document.documentElement.style.setProperty(
+        "--hero-ambient-opacity",
+        nextOpacity.toFixed(3)
+      );
+      if (heroAmbientBg) {
+        heroAmbientBg.classList.toggle("is-hidden", nextOpacity <= 0.002);
+      }
+    }
+  }
+
+  refreshHeroAmbientCache = () => {
+    readHeroMaxOpacity();
+    lastWrittenOpacity = -1;
+    updateHeroAmbientOpacity(window.scrollY);
+  };
+
+  onScrollHeroAmbient = updateHeroAmbientOpacity;
+
+  readHeroMaxOpacity();
+  updateHeroAmbientOpacity(window.scrollY);
 }
 
 /* ==========================================================================
@@ -820,13 +870,15 @@ function getOrCreateCardSlot(photo) {
   if (cached) return cached;
 
   const safeSrc = getSafeSrc(photo.src, photo.category);
-  const initialRatio = INITIAL_ASPECT_RATIOS[photo.src] || 1.333;
+  const initialRatio =
+    photo.w && photo.h ? photo.w / photo.h : INITIAL_ASPECT_RATIOS[photo.src] || 1.333;
 
   // Outer slot holds the ambient mirror aura (behind) + pure photo card (front)
   const slot = document.createElement("div");
   slot.className = "photo-slot";
-  slot.dataset.ratio = String(initialRatio);
-  slot.style.aspectRatio = String(initialRatio);
+  slot.dataset.ratio = initialRatio.toFixed(4);
+  slot.style.aspectRatio =
+    photo.w && photo.h ? `${photo.w} / ${photo.h}` : String(initialRatio);
 
   const auraImg = document.createElement("img");
   auraImg.className = "photo-aura";
@@ -856,6 +908,10 @@ function getOrCreateCardSlot(photo) {
   img.src = safeSrc;
   img.alt = `${photo.category} photograph`;
   img.loading = "lazy";
+  if (photo.w && photo.h) {
+    img.width = photo.w;
+    img.height = photo.h;
+  }
 
   img.addEventListener("load", () => {
     if (img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -863,7 +919,9 @@ function getOrCreateCardSlot(photo) {
       const prevRatio = parseFloat(slot.dataset.ratio || "1.333");
       if (Math.abs(trueRatio - prevRatio) > 0.02) {
         slot.dataset.ratio = trueRatio.toFixed(4);
-        slot.style.aspectRatio = slot.dataset.ratio;
+        slot.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+        img.width = img.naturalWidth;
+        img.height = img.naturalHeight;
         scheduleMasonryRelayout();
       }
     }
@@ -942,6 +1000,7 @@ function layoutVisiblePhotosInMasonry() {
   });
 
   galleryGrid.replaceChildren(frag);
+  refreshNavSectionCache?.();
 }
 
 function parseCssDurationMs(varName, fallbackMs) {
@@ -1132,12 +1191,22 @@ let refreshTouchScrollFocus = null;
 function initTouchScrollFocusAmbient() {
   const touchOnlyQuery = window.matchMedia("(hover: none)");
   const visibleSlots = new Set();
+  const TOUCH_FOCUS_SETTLE_MS = 130;
   let slotObserver = null;
-  let focusRafPending = false;
+  let focusSettleTimer = null;
   let activeFocusSlot = null;
 
-  function updateCenteredSlot() {
-    focusRafPending = false;
+  function clearActiveFocusSlot() {
+    if (activeFocusSlot) {
+      activeFocusSlot.classList.remove("is-ambient-active");
+      activeFocusSlot = null;
+    }
+    if (ambientWashA) ambientWashA.classList.remove("is-visible");
+    if (ambientWashB) ambientWashB.classList.remove("is-visible");
+  }
+
+  function evaluateCenteredSlot() {
+    focusSettleTimer = null;
 
     if (!touchOnlyQuery.matches || lightbox.classList.contains("open")) {
       return;
@@ -1186,7 +1255,20 @@ function initTouchScrollFocusAmbient() {
     }
   }
 
+  function scheduleTouchFocusSettle(velocityPxPerMs = 0) {
+    if (!touchOnlyQuery.matches) return;
+
+    // During fast/abrupt flings, drop trailing halo immediately and wait until scroll settles
+    if (velocityPxPerMs > 1.25 && activeFocusSlot) {
+      clearActiveFocusSlot();
+    }
+
+    clearTimeout(focusSettleTimer);
+    focusSettleTimer = setTimeout(evaluateCenteredSlot, TOUCH_FOCUS_SETTLE_MS);
+  }
+
   function observeCurrentSlots() {
+    clearTimeout(focusSettleTimer);
     visibleSlots.clear();
     activeFocusSlot = null;
 
@@ -1203,31 +1285,22 @@ function initTouchScrollFocusAmbient() {
             visibleSlots.add(entry.target);
           } else {
             visibleSlots.delete(entry.target);
+            if (entry.target === activeFocusSlot) {
+              clearActiveFocusSlot();
+            }
           }
         });
-        if (!focusRafPending) {
-          focusRafPending = true;
-          requestAnimationFrame(updateCenteredSlot);
-        }
+        scheduleTouchFocusSettle(0);
       },
       { threshold: [0.15, 0.4, 0.7] }
     );
 
     galleryGrid.querySelectorAll(".photo-slot").forEach((slot) => slotObserver.observe(slot));
-    requestAnimationFrame(updateCenteredSlot);
+    scheduleTouchFocusSettle(0);
   }
 
   refreshTouchScrollFocus = observeCurrentSlots;
-
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (!touchOnlyQuery.matches || focusRafPending) return;
-      focusRafPending = true;
-      requestAnimationFrame(updateCenteredSlot);
-    },
-    { passive: true }
-  );
+  onScrollTouchFocus = scheduleTouchFocusSettle;
 
   touchOnlyQuery.addEventListener("change", () => {
     clearAllAmbientLighting();
@@ -1509,18 +1582,35 @@ function initNavController() {
     }))
     .filter((entry) => Boolean(entry.section));
 
-  // Order sections by vertical page position (Home -> Gallery -> About -> Contact)
-  // so scroll-spy evaluates top-to-bottom regardless of nav tab order.
-  function getOrderedSections() {
-    return [...sections].sort(
-      (a, b) => a.section.getBoundingClientRect().top - b.section.getBoundingClientRect().top
+  let cachedSectionBounds = [];
+  let cachedTriggerOffset = window.innerHeight * 0.3;
+  let cachedBottomScrollY = 0;
+
+  // Cache ordered document offsets (recomputed only on load, width resize, orientation, masonry change)
+  function computeSectionCache() {
+    const sy = window.scrollY;
+    cachedSectionBounds = sections
+      .map((entry) => {
+        const rect = entry.section.getBoundingClientRect();
+        return {
+          link: entry.link,
+          top: rect.top + sy,
+          bottom: rect.bottom + sy,
+        };
+      })
+      .sort((a, b) => a.top - b.top);
+    cachedTriggerOffset = window.innerHeight * 0.3;
+    cachedBottomScrollY = Math.max(
+      0,
+      document.documentElement.scrollHeight - window.innerHeight - 24
     );
   }
+
+  refreshNavSectionCache = computeSectionCache;
 
   let isScrollSpyLocked = false;
   let scrollSpyLockTimer = null;
   let suppressScrollSpyUntil = 0;
-  let scrollRafPending = false;
 
   function releaseScrollSpyLock() {
     clearTimeout(scrollSpyLockTimer);
@@ -1554,46 +1644,42 @@ function initNavController() {
     },
   });
 
-  // Position the nav droplet cleanly on initial load
+  // Position the nav droplet cleanly and cache initial section offsets
   requestAnimationFrame(() => {
     const initialLink = navLinks.querySelector("a.is-active") || links[0];
     navPill.setActive(initialLink, { instant: true });
+    computeSectionCache();
   });
 
-  function getActiveSectionEntry() {
-    const ordered = getOrderedSections();
-    if (ordered.length === 0) return null;
+  function getActiveSectionEntry(scrollY) {
+    if (cachedSectionBounds.length === 0) return null;
 
-    if (window.scrollY <= 24) {
-      return ordered[0];
+    if (scrollY <= 24) {
+      return cachedSectionBounds[0];
     }
 
-    const atBottom =
-      window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
-    if (atBottom) {
-      return ordered[ordered.length - 1];
+    if (cachedBottomScrollY > 0 && scrollY >= cachedBottomScrollY) {
+      return cachedSectionBounds[cachedSectionBounds.length - 1];
     }
 
-    // Deterministic trigger line ~30% down from the top of the viewport
-    const triggerY = window.innerHeight * 0.30;
-    for (const entry of ordered) {
-      const rect = entry.section.getBoundingClientRect();
-      if (rect.top <= triggerY && rect.bottom > triggerY) {
+    // Deterministic trigger line ~30% down from the top of the viewport using cached offsets
+    const triggerDocY = scrollY + cachedTriggerOffset;
+    for (const entry of cachedSectionBounds) {
+      if (entry.top <= triggerDocY && entry.bottom > triggerDocY) {
         return entry;
       }
     }
 
-    let fallback = ordered[0];
-    for (const entry of ordered) {
-      if (entry.section.getBoundingClientRect().top <= triggerY) {
+    let fallback = cachedSectionBounds[0];
+    for (const entry of cachedSectionBounds) {
+      if (entry.top <= triggerDocY) {
         fallback = entry;
       }
     }
     return fallback;
   }
 
-  function updateActiveSectionFromScroll() {
-    scrollRafPending = false;
+  function updateActiveSectionFromScroll(scrollY = window.scrollY) {
     if (
       isScrollSpyLocked ||
       performance.now() < suppressScrollSpyUntil ||
@@ -1602,21 +1688,13 @@ function initNavController() {
       return;
     }
 
-    const currentEntry = getActiveSectionEntry();
+    const currentEntry = getActiveSectionEntry(scrollY);
     if (currentEntry && currentEntry.link !== navPill.activeItem) {
       navPill.setActive(currentEntry.link);
     }
   }
 
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (scrollRafPending) return;
-      scrollRafPending = true;
-      requestAnimationFrame(updateActiveSectionFromScroll);
-    },
-    { passive: true }
-  );
+  onScrollNavSpy = updateActiveSectionFromScroll;
 
   // Release scroll-spy lock cleanly once smooth scroll finishes without overwriting landed tab
   window.addEventListener("scrollend", () => {
@@ -1642,12 +1720,17 @@ function initContactRipples() {
   let lastSpawnY = -999;
   let panelWidth = 0;
   let panelHeight = 0;
+  let lastViewportWidthForCanvas = window.innerWidth;
 
   function resizeCanvas() {
     const rect = contactPanel.getBoundingClientRect();
+    const nextW = Math.round(rect.width);
+    const nextH = Math.round(rect.height);
+    if (nextW === panelWidth && nextH === panelHeight) return;
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    panelWidth = rect.width;
-    panelHeight = rect.height;
+    panelWidth = nextW;
+    panelHeight = nextH;
     contactRippleCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
     contactRippleCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1657,7 +1740,11 @@ function initContactRipples() {
   if ("ResizeObserver" in window) {
     new ResizeObserver(resizeCanvas).observe(contactPanel);
   } else {
-    window.addEventListener("resize", resizeCanvas);
+    window.addEventListener("resize", () => {
+      if (window.innerWidth === lastViewportWidthForCanvas) return;
+      lastViewportWidthForCanvas = window.innerWidth;
+      resizeCanvas();
+    });
   }
 
   function updatePanelPointerGlow(clientX, clientY, visible) {
@@ -1919,7 +2006,18 @@ function initHeroExploreBtn() {
 
   heroExploreBtn.addEventListener("pointercancel", resetPress);
   heroExploreBtn.addEventListener("pointerleave", resetPress);
+
+  heroExploreBtn.addEventListener("click", (event) => {
+    const targetSection = document.getElementById("gallery");
+    if (!targetSection) return;
+    event.preventDefault();
+    targetSection.scrollIntoView({
+      behavior: reducedMotionQuery.matches ? "auto" : "smooth",
+    });
+  });
 }
+
+let lastViewportWidth = window.innerWidth;
 
 function syncAllDroplets() {
   navPill?.syncLayout();
@@ -1929,11 +2027,26 @@ function syncAllDroplets() {
     layoutVisiblePhotosInMasonry();
     refreshTouchScrollFocus?.();
   }
+  refreshHeroAmbientCache?.();
+  refreshNavSectionCache?.();
 }
 
-window.addEventListener("resize", syncAllDroplets);
+// Ignore vertical-only resizes caused by mobile browser address bar collapsing/expanding
+window.addEventListener("resize", () => {
+  if (window.innerWidth === lastViewportWidth) return;
+  lastViewportWidth = window.innerWidth;
+  syncAllDroplets();
+});
+
 window.addEventListener("orientationchange", () => {
-  setTimeout(syncAllDroplets, 120);
+  setTimeout(() => {
+    lastViewportWidth = window.innerWidth;
+    syncAllDroplets();
+  }, 120);
+});
+
+window.addEventListener("load", () => {
+  refreshNavSectionCache?.();
 });
 
 if (document.fonts && document.fonts.ready) {
@@ -1953,3 +2066,4 @@ initContactTabs();
 buildFilterBar();
 renderGallery();
 initTouchScrollFocusAmbient();
+initMasterScrollLoop();
