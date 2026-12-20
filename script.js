@@ -296,6 +296,7 @@ function initMasterScrollLoop() {
 function initHeroAmbientScrollFade() {
   let cachedHeroMaxOpacity = HERO_AMBIENT_MAX_OPACITY;
   let lastWrittenOpacity = -1;
+  let isHeroAmbientHidden = null;
 
   function readHeroMaxOpacity() {
     const cssMax = parseFloat(
@@ -309,12 +310,17 @@ function initHeroAmbientScrollFade() {
     const progress = Math.min(Math.max(scrollY / fadeDist, 0), 1);
     const nextOpacity = cachedHeroMaxOpacity * (1 - progress);
 
-    if (Math.abs(nextOpacity - lastWrittenOpacity) >= 0.002) {
-      lastWrittenOpacity = nextOpacity;
-      if (heroAmbientBg) {
+    if (heroAmbientBg) {
+      const shouldHide = nextOpacity <= 0.002;
+      if (shouldHide !== isHeroAmbientHidden || Math.abs(nextOpacity - lastWrittenOpacity) >= 0.002) {
+        lastWrittenOpacity = shouldHide ? 0 : nextOpacity;
         // Write opacity directly on #hero-ambient-bg so scrolling never invalidates :root styles
-        heroAmbientBg.style.opacity = nextOpacity.toFixed(3);
-        heroAmbientBg.classList.toggle("is-hidden", nextOpacity <= 0.002);
+        heroAmbientBg.style.opacity = shouldHide ? "0" : nextOpacity.toFixed(3);
+        if (shouldHide !== isHeroAmbientHidden) {
+          isHeroAmbientHidden = shouldHide;
+          heroAmbientBg.style.display = shouldHide ? "none" : "block";
+          heroAmbientBg.classList.toggle("is-hidden", shouldHide);
+        }
       }
     }
   }
@@ -398,6 +404,13 @@ function activateCardAmbient(slot) {
     activeRimSlot.classList.remove("is-ambient-active", "is-settled-focus", "is-rim-leaving");
   }
   slot.classList.remove("is-rim-leaving");
+
+  const auraImg = slot.querySelector(".photo-aura");
+  const glowSrc = slot.dataset.glowSrc;
+  if (auraImg && glowSrc && auraImg.dataset.loadedSrc !== glowSrc) {
+    auraImg.dataset.loadedSrc = glowSrc;
+    auraImg.src = glowSrc;
+  }
 
   const card = slot.querySelector(".photo-card");
   const rimSrc = slot.dataset.rimSrc;
@@ -1115,18 +1128,19 @@ function getOrCreateCardSlot(photo) {
     ? `${photo.w} / ${photo.h}`
     : String(initialRatio);
 
-  // Pre-blurred ~160px ambient glow asset (~2 KB, zero live CSS blur filter)
+  // Pre-blurred ~160px ambient glow asset (~2 KB, zero live CSS blur filter); lazy-loaded on activation
   const auraImg = document.createElement("img");
   auraImg.className = "photo-aura";
-  auraImg.src = glowSrc;
   auraImg.alt = "";
   auraImg.setAttribute("aria-hidden", "true");
   auraImg.decoding = "async";
-  auraImg.loading = "lazy";
   auraImg.addEventListener(
     "error",
     () => {
-      if (auraImg.src !== gridSrc) auraImg.src = gridSrc;
+      const currentSrc = auraImg.getAttribute("src");
+      if (currentSrc && !currentSrc.startsWith("data:") && currentSrc !== gridSrc) {
+        auraImg.src = gridSrc;
+      }
     },
     { once: true }
   );
@@ -1177,8 +1191,14 @@ function getOrCreateCardSlot(photo) {
     }
     const fallback = createFallbackSvg(photo.category);
     img.src = fallback;
-    auraImg.src = fallback;
+    slot.dataset.glowSrc = fallback;
+    slot.dataset.rimSrc = fallback;
+    if (auraImg.hasAttribute("src")) {
+      auraImg.src = fallback;
+      auraImg.dataset.loadedSrc = fallback;
+    }
     if (activeRimSlot === slot && sharedRimImg) {
+      sharedRimImg.dataset.src = fallback;
       sharedRimImg.src = fallback;
     }
   });
@@ -1440,23 +1460,41 @@ let refreshTouchScrollFocus = null;
 function initTouchScrollFocusAmbient() {
   const touchOnlyQuery = window.matchMedia("(hover: none)");
   const visibleSlots = new Set();
-  const TOUCH_FOCUS_SETTLE_MS = 220;
+  const TOUCH_FOCUS_SETTLE_MS = 260;
   const TOUCH_SCALE_SETTLE_MS = 200;
+  const TOUCH_FAST_FLING_VELOCITY = 1.1;
   let slotObserver = null;
   let focusSettleTimer = null;
   let scaleSettleTimer = null;
   let activeFocusSlot = null;
+  let lastScrollEventTime = 0;
 
-  function fadeOutActiveFocusDuringScroll() {
-    clearTimeout(scaleSettleTimer);
-    scaleSettleTimer = null;
-    if (activeFocusSlot) {
-      // Pure CSS opacity fade — zero DOM insertion/removal or getComputedStyle mid-scroll
-      deactivateCardAmbient(activeFocusSlot);
-      activeFocusSlot = null;
+  function fadeOutActiveFocusDuringScroll({ immediate = false } = {}) {
+    if (scaleSettleTimer !== null) {
+      clearTimeout(scaleSettleTimer);
+      scaleSettleTimer = null;
     }
-    if (ambientWashA) ambientWashA.classList.remove("is-visible");
-    if (ambientWashB) ambientWashB.classList.remove("is-visible");
+    if (activeFocusSlot) {
+      deactivateCardAmbient(activeFocusSlot, { immediate });
+      activeFocusSlot = null;
+    } else if (immediate && activeRimSlot) {
+      deactivateCardAmbient(activeRimSlot, { immediate: true });
+    }
+    ambientWashA?.classList.remove("is-visible");
+    ambientWashB?.classList.remove("is-visible");
+  }
+
+  function checkFocusSettle() {
+    focusSettleTimer = null;
+    if (!touchOnlyQuery.matches || lightbox.classList.contains("open")) {
+      return;
+    }
+    const elapsed = performance.now() - lastScrollEventTime;
+    if (elapsed < TOUCH_FOCUS_SETTLE_MS) {
+      focusSettleTimer = setTimeout(checkFocusSettle, TOUCH_FOCUS_SETTLE_MS - elapsed);
+      return;
+    }
+    evaluateCenteredSlot();
   }
 
   function evaluateCenteredSlot() {
@@ -1492,6 +1530,7 @@ function initTouchScrollFocusAmbient() {
     if (bestSlot === activeFocusSlot) return;
 
     clearTimeout(scaleSettleTimer);
+    scaleSettleTimer = null;
     if (activeFocusSlot) {
       deactivateCardAmbient(activeFocusSlot);
     }
@@ -1506,7 +1545,13 @@ function initTouchScrollFocusAmbient() {
       }
       // Subtle image scale strictly after scroll has settled >180ms to avoid tile re-rasterization
       scaleSettleTimer = setTimeout(() => {
-        if (bestSlot === activeFocusSlot && touchOnlyQuery.matches) {
+        scaleSettleTimer = null;
+        if (
+          bestSlot === activeFocusSlot &&
+          touchOnlyQuery.matches &&
+          bestSlot.classList.contains("is-ambient-active") &&
+          !lightbox.classList.contains("open")
+        ) {
           bestSlot.classList.add("is-settled-focus");
         }
       }, TOUCH_SCALE_SETTLE_MS);
@@ -1516,26 +1561,41 @@ function initTouchScrollFocusAmbient() {
     }
   }
 
-  function scheduleTouchFocusSettle() {
+  function scheduleTouchFocusSettle(velocityPxPerMs = 0) {
     if (!touchOnlyQuery.matches) return;
 
-    // Drop active glow cleanly via CSS opacity fade during active scroll and wait 220ms idle
-    if (activeFocusSlot) {
+    lastScrollEventTime = performance.now();
+
+    if (velocityPxPerMs > TOUCH_FAST_FLING_VELOCITY) {
+      if (activeFocusSlot || activeRimSlot) {
+        fadeOutActiveFocusDuringScroll({ immediate: true });
+      }
+    } else if (activeFocusSlot) {
       fadeOutActiveFocusDuringScroll();
-    } else {
-      clearTimeout(scaleSettleTimer);
-      scaleSettleTimer = null;
     }
 
-    clearTimeout(focusSettleTimer);
-    focusSettleTimer = setTimeout(evaluateCenteredSlot, TOUCH_FOCUS_SETTLE_MS);
+    // Keep a single debounced settle timer alive while scrolling (zero timer churn / DOM writes)
+    if (focusSettleTimer === null) {
+      focusSettleTimer = setTimeout(checkFocusSettle, TOUCH_FOCUS_SETTLE_MS);
+    }
   }
 
   function observeCurrentSlots() {
     clearTimeout(focusSettleTimer);
+    focusSettleTimer = null;
     clearTimeout(scaleSettleTimer);
+    scaleSettleTimer = null;
+    if (
+      activeFocusSlot ||
+      activeRimSlot ||
+      ambientWashA?.classList.contains("is-visible") ||
+      ambientWashB?.classList.contains("is-visible")
+    ) {
+      clearAllAmbientLighting();
+    }
     visibleSlots.clear();
     activeFocusSlot = null;
+    lastScrollEventTime = 0;
 
     if (slotObserver) {
       slotObserver.disconnect();
@@ -1566,6 +1626,7 @@ function initTouchScrollFocusAmbient() {
   onScrollTouchFocus = scheduleTouchFocusSettle;
 
   touchOnlyQuery.addEventListener("change", () => {
+    cachedAmbientFadeOutMs = parseCssDurationMs("--ambient-fade-out", 850);
     clearAllAmbientLighting();
     observeCurrentSlots();
   });

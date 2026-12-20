@@ -1529,9 +1529,9 @@ button {
   .photo-slot.is-ambient-active .photo-media {
     border-color: rgba(255, 255, 255, 0.32);
     box-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.28),
-      0 20px 44px rgba(0, 0, 0, 0.5);
-    transition: border-color var(--ambient-fade-in) ease, box-shadow var(--ambient-fade-in) ease;
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 8px 18px rgba(0, 0, 0, 0.38);
+    transition: border-color var(--ambient-fade-in) ease;
   }
 
   .photo-slot.is-ambient-active.is-settled-focus .photo-media img {
@@ -2038,30 +2038,15 @@ button {
 @media (max-width: 768px) {
   /* Lighter blur & disable heavy SVG displacement on phones for 60-120fps scrolling */
   :root {
-    --glass-blur: 12px;
+    --glass-blur: 8px;
     --ambient-page-opacity: var(--mobile-ambient-opacity);
     --wipe-out-duration: 150ms;
     --wipe-duration: 380ms;
   }
 
-  .liquid-glass:not(.contact-pill-tab),
-  .supports-refraction .liquid-glass:not(.contact-pill-tab) {
-    backdrop-filter: blur(12px) saturate(var(--glass-saturate));
-    -webkit-backdrop-filter: blur(12px) saturate(var(--glass-saturate));
-  }
-
-  .contact-panel .contact-pill-tab.liquid-glass,
-  .lightbox .liquid-glass {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .hero-explore-btn,
-  .supports-refraction .hero-explore-btn.liquid-glass {
+  .hero-explore-btn {
     min-height: 48px;
     padding: 0.9rem 1.45rem;
-    backdrop-filter: blur(12px) saturate(var(--glass-saturate));
-    -webkit-backdrop-filter: blur(12px) saturate(var(--glass-saturate));
   }
 
   .hero-ambient-layer {
@@ -2070,11 +2055,6 @@ button {
     height: 100%;
     transform: scale(1.06);
     filter: none;
-  }
-
-  .lightbox.open {
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
   }
 
   /* 1. Bottom iOS-style floating Liquid Glass dock for one-thumb reach */
@@ -2193,9 +2173,97 @@ button {
   }
 }
 
+@media (max-width: 768px), (hover: none) {
+  /* Keep real frosted blur strictly on compact floating controls on mobile/touch */
+  .navbar.liquid-glass,
+  .filter-shell.liquid-glass,
+  .hero-explore-btn.liquid-glass,
+  .lightbox.open,
+  .supports-refraction .navbar.liquid-glass,
+  .supports-refraction .filter-shell.liquid-glass,
+  .supports-refraction .hero-explore-btn.liquid-glass {
+    backdrop-filter: blur(8px) saturate(155%);
+    -webkit-backdrop-filter: blur(8px) saturate(155%);
+  }
+
+  /* Avoid live backdrop-filter on large scrolling panels & nested controls */
+  .about-panel.liquid-glass,
+  .contact-panel.liquid-glass,
+  .contact-panel .contact-pill-tab.liquid-glass,
+  .lightbox .liquid-glass,
+  .supports-refraction .about-panel.liquid-glass,
+  .supports-refraction .contact-panel.liquid-glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .about-panel,
+  .contact-panel {
+    background: linear-gradient(145deg, rgba(26, 32, 46, 0.78), rgba(14, 18, 26, 0.86));
+  }
+
+  /* Low-cost resting elevation & border-only transition (no shadow repaints on focus) */
+  .photo-media {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 8px 18px rgba(0, 0, 0, 0.38);
+    transition: border-color var(--ambient-fade-out) ease;
+  }
+
+  .photo-slot.is-ambient-active .photo-media {
+    border-color: rgba(255, 255, 255, 0.32);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 8px 18px rgba(0, 0, 0, 0.38);
+    transition: border-color var(--ambient-fade-in) ease;
+  }
+
+  /* Flatten 3 ambient orb DOM layers into one multi-stop gradient on .ambient-canvas */
+  .ambient-orb {
+    display: none;
+  }
+
+  .ambient-canvas {
+    background-image:
+      radial-gradient(323px 323px at calc(35% + 190px) calc(100% - 90px), rgba(245, 159, 0, 0.13) 0%, rgba(245, 159, 0, 0.05) 38%, transparent 72%),
+      radial-gradient(442px 442px at calc(100% - 120px) calc(58% + 260px), rgba(167, 139, 250, 0.22) 0%, rgba(167, 139, 250, 0.1) 38%, transparent 72%),
+      radial-gradient(391px 391px at 110px calc(22% + 230px), rgba(116, 192, 252, 0.22) 0%, rgba(116, 192, 252, 0.1) 38%, transparent 72%);
+  }
+
+  /* Hide inactive ambient wash layers and guarantee zero live blur on ambient images */
+  .ambient-wash-img {
+    visibility: hidden;
+    filter: none;
+    transition:
+      opacity var(--ambient-fade-out) ease,
+      visibility 0s linear var(--ambient-fade-out);
+  }
+
+  .ambient-wash-img.is-visible {
+    visibility: visible;
+    transition:
+      opacity var(--ambient-fade-in) ease,
+      visibility 0s linear 0s;
+  }
+
+  .hero-ambient-layer,
+  .photo-aura {
+    filter: none;
+  }
+
+  /* Replace offscreen CSS filter passes on scrolling headings/labels with text-shadow */
+  .section-title,
+  .section-eyebrow,
+  .section-subtitle,
+  .glass-text-ui {
+    filter: none;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  }
+}
+
 @media (hover: none), (pointer: coarse) {
   :root {
-    --glass-blur: 12px;
+    --glass-blur: 8px;
     --ambient-page-opacity: var(--mobile-ambient-opacity);
   }
 
@@ -2209,6 +2277,11 @@ button {
 }
 
 @media (hover: none) {
+  :root {
+    --ambient-fade-in: 0.32s;
+    --ambient-fade-out: 0.22s;
+  }
+
   .about-aura {
     display: none;
   }
