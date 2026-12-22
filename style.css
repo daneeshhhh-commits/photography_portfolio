@@ -2342,6 +2342,146 @@ button {
 }
 
 /* ==========================================================================
+   10B. DESKTOP-ONLY RICH VISUALS & ANIMATIONS
+   Restores pre-fix live blurs, Liquid Glass refraction/typography, and smooth
+   card aura/rim transitions strictly on desktop pointer devices.
+   All mobile/touch rules above remain completely untouched.
+   ========================================================================== */
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  /* Full live atmospheric blurs & original solid ambient orbs */
+  .hero-ambient-layer {
+    filter: blur(var(--hero-ambient-blur)) saturate(var(--hero-ambient-saturate));
+  }
+
+  .ambient-orb {
+    filter: blur(110px);
+  }
+
+  .orb-1 {
+    width: 460px;
+    height: 460px;
+    background: var(--accent);
+    top: 22%;
+    left: -120px;
+  }
+
+  .orb-2 {
+    width: 520px;
+    height: 520px;
+    background: var(--accent-secondary);
+    top: 58%;
+    right: -140px;
+  }
+
+  .orb-3 {
+    width: 380px;
+    height: 380px;
+    background: #f59f00;
+    bottom: -100px;
+    left: 35%;
+  }
+
+  .ambient-wash-img {
+    filter:
+      blur(var(--ambient-page-blur))
+      saturate(var(--ambient-saturate))
+      brightness(var(--ambient-brightness));
+  }
+
+  /* Restore Tier 3 Liquid Glass gradient-clipped body typography */
+  .about-copy p,
+  .contact-copy,
+  .highlight-chip span,
+  .site-footer p,
+  .empty-state p {
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(216, 226, 242, 0.74) 100%
+    );
+    background-clip: text;
+    -webkit-background-clip: text;
+    text-shadow: none;
+    filter:
+      brightness(var(--glass-text-brightness))
+      drop-shadow(0 1px 4px rgba(0, 0, 0, 0.46));
+  }
+
+  /* Full Liquid Glass frosted blur & saturation on all desktop surfaces */
+  .liquid-glass,
+  .navbar.liquid-glass,
+  .filter-shell.liquid-glass,
+  .hero-explore-btn.liquid-glass,
+  .about-panel.liquid-glass,
+  .contact-panel.liquid-glass,
+  .contact-pill-tab.liquid-glass,
+  .lightbox .liquid-glass {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  }
+
+  .contact-pill-tab.liquid-glass,
+  .lightbox .liquid-glass {
+    background: var(--glass-bg);
+  }
+
+  .lightbox,
+  .lightbox.open {
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+  }
+
+  /* Restore full SVG optical refraction across all 8 pre-fix glass controls */
+  @supports (backdrop-filter: blur(10px) url(#liquid-glass-refraction)) {
+    .supports-refraction .navbar.liquid-glass,
+    .supports-refraction .filter-shell.liquid-glass,
+    .supports-refraction .hero-explore-btn.liquid-glass,
+    .supports-refraction .contact-pill-tab.liquid-glass,
+    .supports-refraction .lightbox-counter-pill.liquid-glass,
+    .supports-refraction .lightbox-icon-btn.liquid-glass,
+    .supports-refraction .lightbox-nav.liquid-glass,
+    .supports-refraction .lightbox-exif-pill.liquid-glass {
+      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) url(#liquid-glass-refraction);
+    }
+  }
+
+  /* Promote nav & filter glass droplets for razor-sharp spring morphing */
+  .glass-droplet {
+    will-change: transform, width, height;
+  }
+
+  /* Restore live blurred multi-color card aura & smooth rim visibility fades */
+  .photo-aura {
+    filter:
+      blur(var(--ambient-card-blur))
+      saturate(var(--ambient-saturate))
+      brightness(var(--ambient-brightness));
+  }
+
+  .photo-rim {
+    visibility: hidden;
+    transition:
+      opacity var(--ambient-fade-out) ease,
+      transform var(--ambient-fade-out) ease,
+      visibility 0s linear var(--ambient-fade-out);
+  }
+
+  .photo-slot.is-ambient-active .photo-rim {
+    visibility: visible;
+    transition:
+      opacity var(--ambient-fade-in) ease,
+      transform var(--ambient-fade-in) var(--spring-ease),
+      visibility 0s linear 0s;
+  }
+
+  .photo-slot.is-rim-leaving .photo-rim {
+    visibility: hidden;
+  }
+}
+
+/* ==========================================================================
    11. TEMPORARY MOBILE DEBUG OVERLAY (?debug=1 ONLY)
    Zero impact when ?debug=1 is absent (panel is never rendered).
    ========================================================================== */

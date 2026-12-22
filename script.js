@@ -31,6 +31,11 @@ const CONTACT_RIPPLE_INTENSITY = 0.34;     // Translucent glass ring intensity (
 const CONTACT_RIPPLE_MAX = 12;             // Cap simultaneous ripples for smooth performance
 const CONTACT_RIPPLE_STEP_PX = 40;         // Minimum pointer movement (px) between move waves
 
+// Single consistent desktop gate for restoring richer pre-fix desktop-only animations
+const isDesktopRich = window.matchMedia(
+  "(hover: hover) and (pointer: fine) and (min-width: 769px)"
+).matches;
+
 // Stop mid-page browser scroll restoration from colliding with masonry/font layout on refresh
 if ("scrollRestoration" in history) {
   history.scrollRestoration = "manual";
@@ -142,12 +147,15 @@ function initHeroSlideshow() {
   }
 
   function getHeroAmbientSrc(photo) {
-    // Heavily blurred backdrop looks identical with the ultra-tiny pre-blurred glow asset
+    // Desktop restores full live-blurred hero photo (already cached); mobile keeps tiny pre-baked glow asset
+    if (isDesktopRich) {
+      return getHeroSlideSrc(photo);
+    }
     return getVariantSrc(photo.src, "glow") || getSafeSrc(photo.src, photo.category);
   }
 
   function updateHeroPauseState() {
-    const paused = !isHeroInView || document.hidden;
+    const paused = isDesktopRich ? document.hidden : !isHeroInView || document.hidden;
     heroSlideA.classList.toggle("is-paused", paused);
     heroSlideB.classList.toggle("is-paused", paused);
     onHeroVisibilityChange?.(paused);
@@ -204,8 +212,8 @@ function initHeroSlideshow() {
   preloadImage(getHeroAmbientSrc(second));
 
   setInterval(() => {
-    // Pause slideshow completely when scrolled out of view or tab is hidden
-    if (!isHeroInView || document.hidden) return;
+    // Pause slideshow when tab is hidden (and offscreen on mobile/touch)
+    if (isDesktopRich ? document.hidden : !isHeroInView || document.hidden) return;
 
     const nextIndex = (currentHeroIndex + 1) % heroPhotos.length;
     const nextPhoto = heroPhotos[nextIndex];
@@ -729,6 +737,14 @@ class LiquidGlassPill {
 
   renderDroplet() {
     const { x, y, w, h, sx, sy } = this.state;
+    if (isDesktopRich) {
+      if (w <= 0 || h <= 0) return;
+      // Restore crisp per-frame pill dimensions on desktop (zero border-radius stretch on overshoot)
+      this.droplet.style.width = `${w}px`;
+      this.droplet.style.height = `${h}px`;
+      this.droplet.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${sx}, ${sy})`;
+      return;
+    }
     const baseW = this.dropletBaseW || this.target.w || w;
     const baseH = this.dropletBaseH || this.target.h || h;
     if (baseW <= 0 || baseH <= 0) return;
@@ -1114,7 +1130,10 @@ function getOrCreateCardSlot(photo) {
 
   const fullSrc = getSafeSrc(photo.src, photo.category);
   const gridSrc = getVariantSrc(photo.src, "grid") || fullSrc;
-  const glowSrc = getVariantSrc(photo.src, "glow") || gridSrc;
+  // Desktop uses crisp /images/grid/ copy under live CSS blur; mobile uses pre-baked ~160px /images/glow/
+  const glowSrc = isDesktopRich
+    ? gridSrc
+    : getVariantSrc(photo.src, "glow") || gridSrc;
   const hasExplicitDims = Boolean(photo.w && photo.h);
   const initialRatio = hasExplicitDims
     ? photo.w / photo.h
@@ -1902,7 +1921,7 @@ function initHeroTypewriter() {
   let charIndex = HERO_TAGLINES[0].length;
   let isDeleting = false;
   let typewriterTimer = null;
-  let isPaused = !isHeroInView || document.hidden;
+  let isPaused = isDesktopRich ? document.hidden : !isHeroInView || document.hidden;
 
   heroTypewriter.textContent = HERO_TAGLINES[0];
   typewriterCursor?.classList.toggle("is-paused", isPaused);
@@ -2097,8 +2116,8 @@ function initNavController() {
       return;
     }
 
-    // Debounce rapid flick scrolls so one smooth spring glide fires instead of 4 back-to-back loops
-    if (velocityPxPerMs > 0.7) {
+    // Debounce rapid flick scrolls on mobile/touch; update immediately on desktop
+    if (!isDesktopRich && velocityPxPerMs > 0.7) {
       pendingNavEntry = currentEntry;
       clearTimeout(navSpyDebounceTimer);
       navSpyDebounceTimer = setTimeout(() => {
@@ -2174,8 +2193,10 @@ function initContactRipples() {
     const nextH = Math.round(rect.height);
     if (nextW === panelWidth && nextH === panelHeight) return;
 
-    // Cap backing store DPR at 1.5 to reduce mobile GPU fill work while keeping ripples crisp
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Uncap DPR on desktop for crisp Retina/4K ripples; keep capped at 1.5 on mobile/touch
+    const dpr = isDesktopRich
+      ? window.devicePixelRatio || 1
+      : Math.min(window.devicePixelRatio || 1, 1.5);
     panelWidth = nextW;
     panelHeight = nextH;
     contactRippleCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
