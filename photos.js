@@ -5,7 +5,7 @@
    moody neutrals -> warm golds/oranges/reds), with Street at the bottom.
    Each entry only needs:
    - src:      Path to the image inside your images/ folder
-   - category: One of: "Street", "Creative", "Landscapes", "Wildlife", "Nature", "Automobile"
+   - category: One of: "Landscapes", "Wildlife", "Creative", "Nature", "Automobile", "Street", "Monochrome"
    - hero:     (Optional) Set hero: true to include in the hero crossfade loop
    ========================================================================== */
 
@@ -74,13 +74,13 @@ const PHOTOS = [
   },
   {
     src: "images/DSC06413.jpg",
-    category: "Wildlife",
+    category: "Monochrome",
     w: 2000,
     h: 1333,
   },
   {
     src: "images/DSC01546.jpg",
-    category: "Wildlife",
+    category: "Monochrome",
     w: 2000,
     h: 1333,
   },

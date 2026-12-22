@@ -1015,10 +1015,11 @@ const GALLERY_CATEGORIES = [
   "Nature",
   "Automobile",
   "Street",
+  "Monochrome",
 ];
 
 function buildFilterBar() {
-  // Always keep the exact 7 category tabs in order, appending any future custom categories
+  // Always keep the exact 8 category tabs in order, appending any future custom categories
   const extraCategories = [...new Set(photoList.map((photo) => photo.category))].filter(
     (cat) => cat && !GALLERY_CATEGORIES.includes(cat)
   );
