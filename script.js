@@ -1,6 +1,7 @@
 /* ==========================================================================
    LIQUID GLASS GALLERY, HERO CROSSFADE & AMBIENT LIGHTING (script.js)
-   ========================================================================== */
+   ==========================================================================
+    */
 
 /* --------------------------------------------------------------------------
    EASY TIMING CONTROLS
@@ -284,8 +285,6 @@ function initMasterScrollLoop() {
 
     lastScrollY = scrollY;
     lastFrameTime = now;
-
-    if (document.documentElement.classList.contains("debug-no-scroll-js")) return;
 
     onScrollHeroAmbient?.(scrollY);
     onScrollNavSpy?.(scrollY, velocityPxPerMs);
@@ -1586,11 +1585,7 @@ function initTouchScrollFocusAmbient() {
 
   function checkFocusSettle() {
     focusSettleTimer = null;
-    if (
-      !touchOnlyQuery.matches ||
-      lightbox.classList.contains("open") ||
-      document.documentElement.classList.contains("debug-no-glow")
-    ) {
+    if (!touchOnlyQuery.matches || lightbox.classList.contains("open")) {
       return;
     }
     const elapsed = performance.now() - lastScrollEventTime;
@@ -1604,11 +1599,7 @@ function initTouchScrollFocusAmbient() {
   function evaluateCenteredSlot() {
     focusSettleTimer = null;
 
-    if (
-      !touchOnlyQuery.matches ||
-      lightbox.classList.contains("open") ||
-      document.documentElement.classList.contains("debug-no-glow")
-    ) {
+    if (!touchOnlyQuery.matches || lightbox.classList.contains("open")) {
       return;
     }
 
@@ -1670,9 +1661,7 @@ function initTouchScrollFocusAmbient() {
   }
 
   function scheduleTouchFocusSettle() {
-    if (!touchOnlyQuery.matches || document.documentElement.classList.contains("debug-no-glow")) {
-      return;
-    }
+    if (!touchOnlyQuery.matches) return;
 
     lastScrollEventTime = performance.now();
 
@@ -1689,9 +1678,7 @@ function initTouchScrollFocusAmbient() {
   }
 
   function handleTouchScrollEnd() {
-    if (!touchOnlyQuery.matches || document.documentElement.classList.contains("debug-no-glow")) {
-      return;
-    }
+    if (!touchOnlyQuery.matches) return;
     if (focusSettleTimer !== null) {
       clearTimeout(focusSettleTimer);
       focusSettleTimer = null;
@@ -2632,97 +2619,6 @@ function syncAllDroplets() {
   refreshNavSectionCache?.();
 }
 
-const isDebugOverlayEnabled =
-  new URLSearchParams(window.location.search).get("debug") === "1";
-
-function initDebugOverlay() {
-  if (!isDebugOverlayEnabled) return;
-
-  const panel = document.createElement("aside");
-  panel.className = "debug-overlay";
-  panel.setAttribute("aria-label", "Mobile performance debug overlay");
-
-  const stats = document.createElement("div");
-  stats.className = "debug-overlay-stats";
-
-  const fpsLine = document.createElement("div");
-  fpsLine.textContent = "FPS: --";
-
-  const imgLine = document.createElement("div");
-  imgLine.textContent = "img: loading...";
-
-  stats.append(fpsLine, imgLine);
-
-  const btnsWrap = document.createElement("div");
-  btnsWrap.className = "debug-overlay-btns";
-
-  const toggles = [
-    { label: "Glass Blur", cls: "debug-no-blur" },
-    { label: "BG Layers", cls: "debug-no-bg" },
-    { label: "Glow & Rim", cls: "debug-no-glow" },
-    { label: "Scroll JS", cls: "debug-no-scroll-js" },
-    { label: "Clip & Radius", cls: "debug-no-clip" },
-  ];
-
-  toggles.forEach(({ label, cls }) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "debug-toggle-btn";
-    btn.textContent = label;
-    btn.setAttribute("aria-pressed", "false");
-    btn.addEventListener("click", () => {
-      const off = document.documentElement.classList.toggle(cls);
-      btn.classList.toggle("is-disabled", off);
-      btn.setAttribute("aria-pressed", String(off));
-      if (cls === "debug-no-glow" && off) {
-        clearAllAmbientLighting();
-      }
-    });
-    btnsWrap.appendChild(btn);
-  });
-
-  panel.append(stats, btnsWrap);
-  document.body.appendChild(panel);
-
-  let frameCount = 0;
-  let lastSampleTime = performance.now();
-  let capturedImgKey = "";
-
-  function updateFirstLoadedImage() {
-    const imgs = galleryGrid.querySelectorAll(".photo-media img");
-    for (let i = 0; i < imgs.length; i += 1) {
-      const img = imgs[i];
-      if (img.complete && img.naturalWidth > 0) {
-        const rawSrc = img.currentSrc || img.src || "";
-        const displaySrc = rawSrc.startsWith(window.location.origin)
-          ? rawSrc.slice(window.location.origin.length)
-          : rawSrc;
-        const nextKey = `${displaySrc} (${img.naturalWidth}x${img.naturalHeight})`;
-        if (nextKey !== capturedImgKey) {
-          capturedImgKey = nextKey;
-          imgLine.textContent = `img: ${nextKey}`;
-        }
-        return;
-      }
-    }
-  }
-
-  function sampleFps(now) {
-    frameCount += 1;
-    const elapsed = now - lastSampleTime;
-    if (elapsed >= 500) {
-      const fps = Math.round((frameCount * 1000) / elapsed);
-      fpsLine.textContent = `FPS: ${fps}`;
-      frameCount = 0;
-      lastSampleTime = now;
-      updateFirstLoadedImage();
-    }
-    requestAnimationFrame(sampleFps);
-  }
-
-  requestAnimationFrame(sampleFps);
-}
-
 let appBootstrapped = false;
 
 function runPostLayoutSync({ restoreHash = false } = {}) {
@@ -2783,7 +2679,6 @@ function bootstrapPortfolio() {
   initMobileSoftRise();
   initMobileProgressThread();
   initMasterScrollLoop();
-  initDebugOverlay();
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {

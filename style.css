@@ -2511,7 +2511,7 @@ button {
       transition-delay: 0ms;
     }
 
-    /* Option 5: Glass Progress Thread (above navbar 60, below lightbox 120 & debug 9999) */
+    /* Option 5: Glass Progress Thread (above navbar 60, below lightbox 120) */
     .mobile-progress-thread {
       display: block;
       position: fixed;
@@ -2538,96 +2538,4 @@ button {
       }
     }
   }
-}
-
-/* ==========================================================================
-   11. TEMPORARY MOBILE DEBUG OVERLAY (?debug=1 ONLY)
-   Zero impact when ?debug=1 is absent (panel is never rendered).
-   ========================================================================== */
-.debug-overlay {
-  position: fixed;
-  top: max(8px, env(safe-area-inset-top));
-  left: 8px;
-  z-index: 9999;
-  max-width: calc(100vw - 16px);
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: rgba(8, 10, 15, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #f5f7fb;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.35;
-  display: grid;
-  gap: 5px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
-}
-
-.debug-overlay-stats {
-  display: grid;
-  gap: 2px;
-  word-break: break-all;
-}
-
-.debug-overlay-btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.debug-toggle-btn {
-  appearance: none;
-  padding: 4px 7px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.12);
-  color: #f5f7fb;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.debug-toggle-btn.is-disabled {
-  background: rgba(239, 68, 68, 0.32);
-  border-color: rgba(248, 113, 113, 0.72);
-  color: #fecaca;
-}
-
-/* 1. Glass Blur toggle */
-html.debug-no-blur .navbar,
-html.debug-no-blur .filter-shell,
-html.debug-no-blur .hero-explore-btn,
-html.debug-no-blur .about-panel,
-html.debug-no-blur .contact-panel,
-html.debug-no-blur .liquid-glass,
-html.debug-no-blur .supports-refraction .navbar.liquid-glass,
-html.debug-no-blur .supports-refraction .filter-shell.liquid-glass,
-html.debug-no-blur .supports-refraction .hero-explore-btn.liquid-glass {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-/* 2. BG Layers toggle */
-html.debug-no-bg .hero-ambient-bg,
-html.debug-no-bg .ambient-canvas,
-html.debug-no-bg .ambient-wash {
-  display: none !important;
-}
-
-/* 3. Glow & Rim toggle */
-html.debug-no-glow .photo-aura,
-html.debug-no-glow .photo-rim {
-  display: none !important;
-}
-
-/* 5. Clip & Radius toggle */
-html.debug-no-clip,
-html.debug-no-clip body {
-  overflow-x: visible !important;
-}
-
-html.debug-no-clip .photo-media,
-html.debug-no-clip .photo-slot {
-  border-radius: 0 !important;
 }
