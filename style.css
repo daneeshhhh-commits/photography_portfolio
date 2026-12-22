@@ -2274,6 +2274,60 @@ button {
     transform: scale(1.06);
     filter: none;
   }
+
+  /* Lightweight mobile Glow & Rim: no live blur/saturate/brightness, no negative-inset overdraw, no idle GPU layers */
+  .photo-aura {
+    display: none;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--radius-lg);
+    filter: none;
+    mix-blend-mode: normal;
+    -webkit-mask-image: none;
+    mask-image: none;
+    box-shadow: none;
+    transform: none;
+    will-change: auto;
+    transition: opacity var(--ambient-fade-out) ease;
+  }
+
+  .photo-slot.is-ambient-active .photo-aura {
+    display: block;
+    opacity: var(--ambient-card-opacity);
+    visibility: visible;
+    filter: none;
+    transform: none;
+    will-change: auto;
+    transition: opacity var(--ambient-fade-in) ease;
+  }
+
+  .photo-rim,
+  .photo-slot.is-ambient-active .photo-rim,
+  .photo-slot.is-rim-leaving .photo-rim {
+    display: none;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--radius-lg);
+    filter: none;
+    mix-blend-mode: normal;
+    -webkit-mask-image: none;
+    mask-image: none;
+    box-shadow: none;
+    transform: none;
+    will-change: auto;
+    transition: opacity var(--ambient-fade-out) ease;
+  }
+
+  /* Crisp hairline backlit rim on the focused card (zero blur radius, zero shadow animation) */
+  .photo-slot.is-ambient-active .photo-media {
+    border-color: rgba(255, 255, 255, 0.42);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 0 0 1px rgba(255, 255, 255, 0.14);
+    transition: border-color var(--ambient-fade-in) ease;
+  }
 }
 
 @media (hover: none) {

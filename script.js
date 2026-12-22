@@ -359,10 +359,11 @@ function activatePageAmbientWash(imageSrc) {
   activeWashKey = activeWashKey === "a" ? "b" : "a";
 }
 
-// Single reusable .photo-rim node moved cleanly only after scroll settles or on desktop hover
+// Single reusable .photo-rim node moved cleanly only on desktop hover
 let sharedRimImg = null;
 let activeRimSlot = null;
 let rimCleanupTimer = null;
+const touchCoarseQuery = window.matchMedia("(hover: none), (pointer: coarse)");
 
 function getSharedRimImg() {
   if (!sharedRimImg) {
@@ -417,7 +418,7 @@ function activateCardAmbient(slot) {
   const card = slot.querySelector(".photo-card");
   const rimSrc = slot.dataset.rimSrc;
   const fullSrc = slot.dataset.fullSrc;
-  if (card && rimSrc) {
+  if (card && rimSrc && !touchCoarseQuery.matches) {
     const rim = getSharedRimImg();
     rim.dataset.fullSrc = fullSrc || "";
     if (rim.dataset.src !== rimSrc) {
@@ -1463,9 +1464,8 @@ let refreshTouchScrollFocus = null;
 function initTouchScrollFocusAmbient() {
   const touchOnlyQuery = window.matchMedia("(hover: none)");
   const visibleSlots = new Set();
-  const TOUCH_FOCUS_SETTLE_MS = 260;
+  const TOUCH_FOCUS_SETTLE_MS = 120;
   const TOUCH_SCALE_SETTLE_MS = 200;
-  const TOUCH_FAST_FLING_VELOCITY = 1.1;
   let slotObserver = null;
   let focusSettleTimer = null;
   let scaleSettleTimer = null;
@@ -1572,25 +1572,34 @@ function initTouchScrollFocusAmbient() {
     }
   }
 
-  function scheduleTouchFocusSettle(velocityPxPerMs = 0) {
+  function scheduleTouchFocusSettle() {
     if (!touchOnlyQuery.matches || document.documentElement.classList.contains("debug-no-glow")) {
       return;
     }
 
     lastScrollEventTime = performance.now();
 
-    if (velocityPxPerMs > TOUCH_FAST_FLING_VELOCITY) {
-      if (activeFocusSlot || activeRimSlot) {
-        fadeOutActiveFocusDuringScroll({ immediate: true });
-      }
-    } else if (activeFocusSlot) {
-      fadeOutActiveFocusDuringScroll();
+    // Immediately clear active focus once while flinging (no leaving blur/rim mid-scroll)
+    if (activeFocusSlot || activeRimSlot) {
+      fadeOutActiveFocusDuringScroll({ immediate: true });
     }
 
-    // Keep a single debounced settle timer alive while scrolling (zero timer churn / DOM writes)
-    if (focusSettleTimer === null) {
-      focusSettleTimer = setTimeout(checkFocusSettle, TOUCH_FOCUS_SETTLE_MS);
+    // Fallback debounce (~120ms) for browsers or gestures that do not fire scrollend
+    if (focusSettleTimer !== null) {
+      clearTimeout(focusSettleTimer);
     }
+    focusSettleTimer = setTimeout(checkFocusSettle, TOUCH_FOCUS_SETTLE_MS);
+  }
+
+  function handleTouchScrollEnd() {
+    if (!touchOnlyQuery.matches || document.documentElement.classList.contains("debug-no-glow")) {
+      return;
+    }
+    if (focusSettleTimer !== null) {
+      clearTimeout(focusSettleTimer);
+      focusSettleTimer = null;
+    }
+    evaluateCenteredSlot();
   }
 
   function observeCurrentSlots() {
@@ -1637,6 +1646,8 @@ function initTouchScrollFocusAmbient() {
 
   refreshTouchScrollFocus = observeCurrentSlots;
   onScrollTouchFocus = scheduleTouchFocusSettle;
+
+  window.addEventListener("scrollend", handleTouchScrollEnd, { passive: true });
 
   touchOnlyQuery.addEventListener("change", () => {
     cachedAmbientFadeOutMs = parseCssDurationMs("--ambient-fade-out", 850);
