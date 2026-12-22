@@ -1186,8 +1186,9 @@ function getOrCreateCardSlot(photo) {
   });
 
   img.addEventListener("error", () => {
-    // Graceful fallback: if grid variant is missing for a newly added photo, load full-res directly
-    if (img.getAttribute("src") === gridSrc && gridSrc !== fullSrc) {
+    // Always retry full-res /images/ once before falling back to the SVG placeholder
+    if (img.dataset.triedFull !== "1" && gridSrc !== fullSrc) {
+      img.dataset.triedFull = "1";
       img.src = fullSrc;
       return;
     }
