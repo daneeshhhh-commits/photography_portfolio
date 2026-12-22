@@ -85,6 +85,24 @@ const PHOTOS = [
     h: 1333,
   },
   {
+    src: "images/dsc01568-enhanced-nr.jpg",
+    category: "Monochrome",
+    w: 2048,
+    h: 1152,
+  },
+  {
+    src: "images/untitled-8.jpg",
+    category: "Monochrome",
+    w: 1080,
+    h: 1350,
+  },
+  {
+    src: "images/untitled-9.jpg",
+    category: "Monochrome",
+    w: 1080,
+    h: 1350,
+  },
+  {
     src: "images/DSC02506.jpg",
     category: "Wildlife",
     w: 2000,
@@ -175,6 +193,12 @@ const PHOTOS = [
     hero: true,
     w: 2000,
     h: 1126,
+  },
+  {
+    src: "images/1000167906.jpg",
+    category: "Landscapes",
+    w: 1638,
+    h: 2048,
   },
   {
     src: "images/DSC06495.jpg",
