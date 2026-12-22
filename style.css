@@ -2482,6 +2482,65 @@ button {
 }
 
 /* ==========================================================================
+   10C. MOBILE-ONLY SCROLL POLISH (OPTICAL FOCUS SETTLE & PROGRESS THREAD)
+   Strictly scoped to non-desktop / touch viewports and motion-enabled users.
+   Desktop rules (10B) and lightweight mobile .photo-aura/.photo-rim stay untouched.
+   ========================================================================== */
+.mobile-progress-thread {
+  display: none;
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 768px) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Option 2: Optical Focus Settle (one-shot transform + opacity only) */
+    html.mobile-optical-enabled .photo-media img {
+      transform: scale(1.05);
+      opacity: 0.35;
+      transition:
+        transform 550ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html.mobile-optical-enabled .masonry-col:nth-child(even) .photo-slot:not(.is-settled) .photo-media img {
+      transition-delay: 55ms;
+    }
+
+    html.mobile-optical-enabled .photo-slot.is-settled .photo-media img {
+      transform: scale(1);
+      opacity: 1;
+      transition-delay: 0ms;
+    }
+
+    /* Option 5: Glass Progress Thread (above navbar 60, below lightbox 120 & debug 9999) */
+    .mobile-progress-thread {
+      display: block;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 2px;
+      z-index: 90;
+      pointer-events: none;
+      transform-origin: 0 50%;
+      transform: scaleX(0);
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.72));
+    }
+
+    @supports (animation-timeline: scroll()) {
+      .mobile-progress-thread {
+        animation: mobileProgressScale linear both;
+        animation-timeline: scroll(root block);
+      }
+
+      @keyframes mobileProgressScale {
+        from { transform: scaleX(0); }
+        to { transform: scaleX(1); }
+      }
+    }
+  }
+}
+
+/* ==========================================================================
    11. TEMPORARY MOBILE DEBUG OVERLAY (?debug=1 ONLY)
    Zero impact when ?debug=1 is absent (panel is never rendered).
    ========================================================================== */

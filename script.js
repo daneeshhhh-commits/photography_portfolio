@@ -1311,6 +1311,7 @@ function cleanupWipeClasses() {
   galleryGrid.classList.remove("is-wiping-out", "is-wiping-in");
   galleryGrid.style.transition = "";
   galleryGrid.style.minHeight = "";
+  refreshMobileProgressThread?.();
 }
 
 let countWipeOutTimer = null;
@@ -1469,8 +1470,85 @@ function renderGallery({ skipCountUpdate = false } = {}) {
 
   layoutVisiblePhotosInMasonry();
 
-  // Update mobile scroll-focus ambient highlight after gallery renders
+  // Update mobile scroll-focus ambient highlight & mobile scroll polish after gallery renders
   refreshTouchScrollFocus?.();
+  refreshMobileOpticalSettle?.();
+  refreshMobileProgressThread?.();
+}
+
+/* ==========================================================================
+   4A. MOBILE-ONLY SCROLL POLISH (OPTICAL FOCUS SETTLE & PROGRESS THREAD)
+   Non-overlapping with isDesktopRich; skips entirely under reduced motion.
+   ========================================================================== */
+let refreshMobileOpticalSettle = null;
+let refreshMobileProgressThread = null;
+
+function initMobileOpticalSettle() {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (isDesktopRich || reducedMotion || !("IntersectionObserver" in window)) return;
+
+  const observedSlots = new WeakSet();
+  const settleObserver = new IntersectionObserver(
+    (entries) => {
+      for (let i = 0; i < entries.length; i += 1) {
+        const entry = entries[i];
+        if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight) {
+          entry.target.classList.add("is-settled");
+          settleObserver.unobserve(entry.target);
+        }
+      }
+    },
+    { threshold: 0.08, rootMargin: "0px 0px -4% 0px" }
+  );
+
+  // Enable initial scale/opacity state strictly after observer initialization succeeds
+  document.documentElement.classList.add("mobile-optical-enabled");
+
+  function syncSlots() {
+    const vh = window.innerHeight;
+    galleryGrid.querySelectorAll(".photo-slot:not(.is-settled)").forEach((slot) => {
+      if (slot.getBoundingClientRect().top < vh) {
+        slot.classList.add("is-settled");
+        settleObserver.unobserve(slot);
+      } else if (!observedSlots.has(slot)) {
+        observedSlots.add(slot);
+        settleObserver.observe(slot);
+      }
+    });
+  }
+
+  refreshMobileOpticalSettle = syncSlots;
+  syncSlots();
+}
+
+function initMobileProgressThread() {
+  const threadEl = document.querySelector(".mobile-progress-thread");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!threadEl || isDesktopRich || reducedMotion) return;
+
+  // Prefer off-main-thread CSS scroll-driven animation when supported
+  if (window.CSS && typeof CSS.supports === "function" && CSS.supports("animation-timeline", "scroll()")) {
+    return;
+  }
+
+  let rafPending = false;
+
+  function updateProgress() {
+    rafPending = false;
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    const ratio = maxScroll <= 0 ? 0 : Math.min(1, Math.max(0, window.scrollY / maxScroll));
+    threadEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  }
+
+  function scheduleUpdate() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(updateProgress);
+  }
+
+  window.addEventListener("scroll", scheduleUpdate, { passive: true });
+  refreshMobileProgressThread = updateProgress;
+  updateProgress();
 }
 
 /* ==========================================================================
@@ -2660,6 +2738,8 @@ function runPostLayoutSync({ restoreHash = false } = {}) {
   onScrollHeroAmbient?.(window.scrollY);
   onScrollNavSpy?.(window.scrollY);
   refreshTouchScrollFocus?.();
+  refreshMobileOpticalSettle?.();
+  refreshMobileProgressThread?.();
 }
 
 function bootstrapPortfolio() {
@@ -2700,6 +2780,8 @@ function bootstrapPortfolio() {
   buildFilterBar();
   renderGallery();
   initTouchScrollFocusAmbient();
+  initMobileOpticalSettle();
+  initMobileProgressThread();
   initMasterScrollLoop();
   initDebugOverlay();
 
