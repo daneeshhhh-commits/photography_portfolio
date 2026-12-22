@@ -1472,52 +1472,52 @@ function renderGallery({ skipCountUpdate = false } = {}) {
 
   // Update mobile scroll-focus ambient highlight & mobile scroll polish after gallery renders
   refreshTouchScrollFocus?.();
-  refreshMobileOpticalSettle?.();
+  refreshMobileSoftRise?.();
   refreshMobileProgressThread?.();
 }
 
 /* ==========================================================================
-   4A. MOBILE-ONLY SCROLL POLISH (OPTICAL FOCUS SETTLE & PROGRESS THREAD)
+   4A. MOBILE-ONLY SCROLL POLISH (SOFT RISE & FADE + PROGRESS THREAD)
    Non-overlapping with isDesktopRich; skips entirely under reduced motion.
    ========================================================================== */
-let refreshMobileOpticalSettle = null;
+let refreshMobileSoftRise = null;
 let refreshMobileProgressThread = null;
 
-function initMobileOpticalSettle() {
+function initMobileSoftRise() {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (isDesktopRich || reducedMotion || !("IntersectionObserver" in window)) return;
 
   const observedSlots = new WeakSet();
-  const settleObserver = new IntersectionObserver(
+  const riseObserver = new IntersectionObserver(
     (entries) => {
       for (let i = 0; i < entries.length; i += 1) {
         const entry = entries[i];
         if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight) {
-          entry.target.classList.add("is-settled");
-          settleObserver.unobserve(entry.target);
+          entry.target.classList.add("is-risen");
+          riseObserver.unobserve(entry.target);
         }
       }
     },
-    { threshold: 0.08, rootMargin: "0px 0px -4% 0px" }
+    { threshold: 0.06, rootMargin: "0px 0px -3% 0px" }
   );
 
-  // Enable initial scale/opacity state strictly after observer initialization succeeds
-  document.documentElement.classList.add("mobile-optical-enabled");
+  // Enable initial hidden/offset state strictly after observer initialization succeeds
+  document.documentElement.classList.add("mobile-rise-enabled");
 
   function syncSlots() {
     const vh = window.innerHeight;
-    galleryGrid.querySelectorAll(".photo-slot:not(.is-settled)").forEach((slot) => {
+    galleryGrid.querySelectorAll(".photo-slot:not(.is-risen)").forEach((slot) => {
       if (slot.getBoundingClientRect().top < vh) {
-        slot.classList.add("is-settled");
-        settleObserver.unobserve(slot);
+        slot.classList.add("is-risen");
+        riseObserver.unobserve(slot);
       } else if (!observedSlots.has(slot)) {
         observedSlots.add(slot);
-        settleObserver.observe(slot);
+        riseObserver.observe(slot);
       }
     });
   }
 
-  refreshMobileOpticalSettle = syncSlots;
+  refreshMobileSoftRise = syncSlots;
   syncSlots();
 }
 
@@ -2738,7 +2738,7 @@ function runPostLayoutSync({ restoreHash = false } = {}) {
   onScrollHeroAmbient?.(window.scrollY);
   onScrollNavSpy?.(window.scrollY);
   refreshTouchScrollFocus?.();
-  refreshMobileOpticalSettle?.();
+  refreshMobileSoftRise?.();
   refreshMobileProgressThread?.();
 }
 
@@ -2780,7 +2780,7 @@ function bootstrapPortfolio() {
   buildFilterBar();
   renderGallery();
   initTouchScrollFocusAmbient();
-  initMobileOpticalSettle();
+  initMobileSoftRise();
   initMobileProgressThread();
   initMasterScrollLoop();
   initDebugOverlay();

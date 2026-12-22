@@ -2482,7 +2482,7 @@ button {
 }
 
 /* ==========================================================================
-   10C. MOBILE-ONLY SCROLL POLISH (OPTICAL FOCUS SETTLE & PROGRESS THREAD)
+   10C. MOBILE-ONLY SCROLL POLISH (SOFT RISE & FADE + PROGRESS THREAD)
    Strictly scoped to non-desktop / touch viewports and motion-enabled users.
    Desktop rules (10B) and lightweight mobile .photo-aura/.photo-rim stay untouched.
    ========================================================================== */
@@ -2492,22 +2492,22 @@ button {
 
 @media (hover: none), (pointer: coarse), (max-width: 768px) {
   @media (prefers-reduced-motion: no-preference) {
-    /* Option 2: Optical Focus Settle (one-shot transform + opacity only) */
-    html.mobile-optical-enabled .photo-media img {
-      transform: scale(1.05);
-      opacity: 0.35;
+    /* Option 1: Soft Rise & Fade on .photo-media (avoids .photo-slot cardWaveIn transform collision) */
+    html.mobile-rise-enabled .photo-media {
+      opacity: 0;
+      transform: translate3d(0, 16px, 0);
       transition:
-        transform 550ms cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
+        transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    html.mobile-optical-enabled .masonry-col:nth-child(even) .photo-slot:not(.is-settled) .photo-media img {
-      transition-delay: 55ms;
+    html.mobile-rise-enabled .masonry-col:nth-child(even) .photo-slot:not(.is-risen) .photo-media {
+      transition-delay: 60ms;
     }
 
-    html.mobile-optical-enabled .photo-slot.is-settled .photo-media img {
-      transform: scale(1);
+    html.mobile-rise-enabled .photo-slot.is-risen .photo-media {
       opacity: 1;
+      transform: translate3d(0, 0, 0);
       transition-delay: 0ms;
     }
 
