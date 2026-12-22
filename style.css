@@ -315,7 +315,7 @@ button {
 
 .glass-text-ui,
 .hero-eyebrow-text,
-#hero-typewriter,
+.hero-tagline-text,
 .section-eyebrow,
 .section-subtitle,
 .lightbox-counter-pill span,
@@ -617,43 +617,115 @@ button {
   user-select: none;
 }
 
-/* Typewriter tagline below "dnsh" */
+/* Feathered mask-left-in / mask-right-out rotating tagline below "dnsh" */
 .hero-tagline-line {
   font-family: var(--font-heading);
   font-size: clamp(1rem, 2vw, 1.32rem);
   font-weight: 400;
   letter-spacing: 0.04em;
   color: rgba(242, 246, 252, 0.88);
-  min-height: 1.7em;
+  min-height: 1.9em;
   margin-top: 0.45rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
   text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
 }
 
-.typewriter-cursor {
+.hero-tagline-stack {
+  display: inline-grid;
+  justify-items: center;
+  align-items: center;
+}
+
+.hero-tagline-layer {
+  grid-area: 1 / 1;
+  justify-self: center;
   display: inline-block;
-  width: 2px;
-  height: 1.05em;
-  margin-left: 3px;
-  vertical-align: -0.14em;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(190, 224, 255, 0.48));
-  border-radius: 2px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 0 12px rgba(116, 192, 252, 0.65);
-  animation: cursorBlink 0.95s step-end infinite;
+  padding-inline: 0.15em;
+  padding-block: 0.1em;
+  opacity: 0;
+  transform: translate3d(-6px, 0, 0);
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 25%,
+    #000 37.5%,
+    #000 62.5%,
+    transparent 75%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 25%,
+    #000 37.5%,
+    #000 62.5%,
+    transparent 75%,
+    transparent 100%
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 400% 100%;
+  mask-size: 400% 100%;
+  -webkit-mask-position: 100% 0;
+  mask-position: 100% 0;
+  will-change: opacity, transform, mask-position, -webkit-mask-position;
 }
 
-.typewriter-cursor.is-paused {
-  animation-play-state: paused;
+.hero-tagline-layer.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  -webkit-mask-position: 50% 0;
+  mask-position: 50% 0;
 }
 
-@keyframes cursorBlink {
-  50% { opacity: 0; }
+.hero-tagline-layer.is-exiting {
+  animation: taglineMaskOut 950ms cubic-bezier(0.37, 0, 0.63, 1) forwards;
+}
+
+.hero-tagline-layer.is-entering {
+  animation: taglineMaskIn 1050ms cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+}
+
+@keyframes taglineMaskOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    -webkit-mask-position: 50% 0;
+    mask-position: 50% 0;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(6px, 0, 0);
+    -webkit-mask-position: 0% 0;
+    mask-position: 0% 0;
+  }
+}
+
+@keyframes taglineMaskIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    -webkit-mask-position: 50% 0;
+    mask-position: 50% 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .typewriter-cursor {
+  .hero-tagline-layer {
+    -webkit-mask-image: none;
+    mask-image: none;
+    transform: none;
     animation: none;
+    will-change: auto;
   }
 }
 

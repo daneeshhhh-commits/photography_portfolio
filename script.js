@@ -10,17 +10,17 @@
 const HERO_SLIDE_DURATION_MS = 5500; // How long each hero photo stays before crossfading
 const HERO_FADE_DURATION_MS = 2000;  // Crossfade overlap duration (syncs --hero-fade-duration)
 
-// Hero Typewriter Taglines (edit, reorder, or add new phrases anytime)
+// Hero Rotating Taglines (edit, reorder, or add new phrases anytime)
 const HERO_TAGLINES = [
   "chasing lights and shadows",
   "experimenting slow shutters",
   "freezing motion",
   "finding stories",
 ];
-const TYPEWRITER_TYPE_MS = 65;     // Typing speed per character (ms)
-const TYPEWRITER_DELETE_MS = 36;   // Backspace speed per character (ms)
-const TYPEWRITER_PAUSE_MS = 1800;  // Pause when a full phrase finishes typing (ms)
-const TYPEWRITER_GAP_MS = 380;     // Pause before typing the next phrase (ms)
+const TAGLINE_HOLD_MS = 3000;      // How long each phrase holds fully visible (ms)
+const TAGLINE_EXIT_MS = 950;       // Mask-right-out exit duration (ms)
+const TAGLINE_ENTER_MS = 1050;     // Mask-left-in entrance duration (ms)
+const TAGLINE_OVERLAP_MS = 300;    // Incoming starts before outgoing finishes (ms)
 
 // Full-Site Hero Ambient Background Controls (also reads --hero-ambient-max-opacity in style.css)
 const HERO_AMBIENT_MAX_OPACITY = 0.42;     // Peak ambient intensity near top of page (0 to 1)
@@ -62,7 +62,8 @@ if (
 const heroSection = document.getElementById("hero");
 const heroAmbientBg = document.getElementById("hero-ambient-bg");
 const heroWordmark = document.getElementById("hero-wordmark");
-const heroTypewriter = document.getElementById("hero-typewriter");
+const heroTaglineA = document.getElementById("hero-tagline-a");
+const heroTaglineB = document.getElementById("hero-tagline-b");
 const heroExploreBtn = document.getElementById("hero-explore-btn");
 const heroSlideA = document.getElementById("hero-slide-a");
 const heroSlideB = document.getElementById("hero-slide-b");
@@ -1938,7 +1939,7 @@ lightboxStage.addEventListener(
 );
 
 /* ==========================================================================
-   7. HERO GLASS SHEEN, TYPEWRITER TAGLINE & ACTIVE NAV HIGHLIGHTING
+   7. HERO GLASS SHEEN, MASK TAGLINE & ACTIVE NAV HIGHLIGHTING
    ========================================================================== */
 function initWordmarkSheen() {
   if (!heroSection || !heroWordmark) return;
@@ -1972,79 +1973,127 @@ function initWordmarkSheen() {
   });
 }
 
-function initHeroTypewriter() {
-  if (!heroTypewriter || HERO_TAGLINES.length === 0) return;
+function initHeroTaglineMask() {
+  if (!heroTaglineA || !heroTaglineB || HERO_TAGLINES.length === 0) return;
 
-  const typewriterCursor = document.querySelector(".typewriter-cursor");
+  const layers = [
+    { el: heroTaglineA, textEl: heroTaglineA.querySelector(".hero-tagline-text") },
+    { el: heroTaglineB, textEl: heroTaglineB.querySelector(".hero-tagline-text") },
+  ];
+  if (!layers[0].textEl || !layers[1].textEl) return;
 
-  // Show a static phrase when reduced motion is preferred
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    heroTypewriter.textContent = HERO_TAGLINES[0];
+  let phraseIndex = 0;
+  let activeSlot = 0;
+  let holdTimer = null;
+  let enterTimer = null;
+  let settleTimer = null;
+  let isTransitioning = false;
+  let isPaused = isDesktopRich ? document.hidden : !isHeroInView || document.hidden;
+
+  function setLayerText(layer, text, isHidden) {
+    layer.textEl.textContent = text;
+    if (isHidden) {
+      layer.el.setAttribute("aria-hidden", "true");
+    } else {
+      layer.el.removeAttribute("aria-hidden");
+    }
+  }
+
+  function clearAllTimers() {
+    clearTimeout(holdTimer);
+    clearTimeout(enterTimer);
+    clearTimeout(settleTimer);
+    holdTimer = null;
+    enterTimer = null;
+    settleTimer = null;
+  }
+
+  function settleToCurrent() {
+    const active = layers[activeSlot];
+    const inactive = layers[1 - activeSlot];
+    active.el.classList.remove("is-entering", "is-exiting");
+    active.el.classList.add("is-visible");
+    setLayerText(active, HERO_TAGLINES[phraseIndex], false);
+
+    inactive.el.classList.remove("is-visible", "is-entering", "is-exiting");
+    inactive.el.setAttribute("aria-hidden", "true");
+    isTransitioning = false;
+  }
+
+  settleToCurrent();
+
+  // Show the first phrase statically when reduced motion is preferred (or only 1 phrase)
+  if (
+    HERO_TAGLINES.length <= 1 ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
     return;
   }
 
-  let phraseIndex = 0;
-  let charIndex = HERO_TAGLINES[0].length;
-  let isDeleting = false;
-  let typewriterTimer = null;
-  let isPaused = isDesktopRich ? document.hidden : !isHeroInView || document.hidden;
-
-  heroTypewriter.textContent = HERO_TAGLINES[0];
-  typewriterCursor?.classList.toggle("is-paused", isPaused);
-
-  function scheduleNext(delayMs) {
-    clearTimeout(typewriterTimer);
-    typewriterTimer = null;
-    if (isPaused) return;
-    typewriterTimer = setTimeout(tick, delayMs);
+  function scheduleHold(delayMs = TAGLINE_HOLD_MS) {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    if (isPaused || isTransitioning) return;
+    holdTimer = setTimeout(runTransition, delayMs);
   }
 
-  function tick() {
-    typewriterTimer = null;
-    if (isPaused) return;
+  function runTransition() {
+    holdTimer = null;
+    if (isPaused || isTransitioning) return;
+    isTransitioning = true;
 
-    const currentPhrase = HERO_TAGLINES[phraseIndex];
+    const outgoing = layers[activeSlot];
+    const incomingSlot = 1 - activeSlot;
+    const incoming = layers[incomingSlot];
+    const nextPhraseIndex = (phraseIndex + 1) % HERO_TAGLINES.length;
 
-    if (!isDeleting) {
-      if (charIndex < currentPhrase.length) {
-        charIndex += 1;
-        heroTypewriter.textContent = currentPhrase.slice(0, charIndex);
-        scheduleNext(TYPEWRITER_TYPE_MS);
-      } else {
-        isDeleting = true;
-        scheduleNext(TYPEWRITER_PAUSE_MS);
-      }
-    } else if (charIndex > 0) {
-      charIndex -= 1;
-      heroTypewriter.textContent = currentPhrase.slice(0, charIndex);
-      scheduleNext(TYPEWRITER_DELETE_MS);
-    } else {
-      isDeleting = false;
-      phraseIndex = (phraseIndex + 1) % HERO_TAGLINES.length;
-      scheduleNext(TYPEWRITER_GAP_MS);
-    }
+    // Prepare incoming phrase hidden at mask-position: 100% 0
+    incoming.el.classList.remove("is-visible", "is-entering", "is-exiting");
+    setLayerText(incoming, HERO_TAGLINES[nextPhraseIndex], false);
+    outgoing.el.setAttribute("aria-hidden", "true");
+
+    // Start mask-right-out on current phrase
+    outgoing.el.classList.remove("is-entering", "is-visible");
+    void outgoing.el.offsetWidth;
+    outgoing.el.classList.add("is-exiting");
+
+    const enterDelay = Math.max(0, TAGLINE_EXIT_MS - TAGLINE_OVERLAP_MS);
+    enterTimer = setTimeout(() => {
+      enterTimer = null;
+      if (isPaused) return;
+      void incoming.el.offsetWidth;
+      incoming.el.classList.add("is-entering");
+    }, enterDelay);
+
+    const totalMs = Math.max(TAGLINE_EXIT_MS, enterDelay + TAGLINE_ENTER_MS);
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      if (isPaused) return;
+      phraseIndex = nextPhraseIndex;
+      activeSlot = incomingSlot;
+      settleToCurrent();
+      scheduleHold(TAGLINE_HOLD_MS);
+    }, totalMs);
   }
 
   onHeroVisibilityChange = (paused) => {
     if (paused === isPaused) return;
     isPaused = paused;
-    typewriterCursor?.classList.toggle("is-paused", paused);
     if (paused) {
-      clearTimeout(typewriterTimer);
-      typewriterTimer = null;
+      clearAllTimers();
+      if (isTransitioning) {
+        // Snap cleanly back to a settled phrase so resume never drifts or clips
+        phraseIndex = (phraseIndex + 1) % HERO_TAGLINES.length;
+        activeSlot = 1 - activeSlot;
+        settleToCurrent();
+      }
     } else {
-      scheduleNext(TYPEWRITER_GAP_MS);
+      scheduleHold(TAGLINE_HOLD_MS);
     }
   };
 
-  // Start after pausing on the initial phrase (if hero is visible)
   if (!isPaused) {
-    typewriterTimer = setTimeout(() => {
-      typewriterTimer = null;
-      if (isPaused) return;
-      isDeleting = true;
-      tick();
-    }, TYPEWRITER_PAUSE_MS);
+    scheduleHold(TAGLINE_HOLD_MS);
   }
 }
 
@@ -2669,7 +2718,7 @@ function bootstrapPortfolio() {
   initHeroSlideshow();
   initHeroAmbientScrollFade();
   initWordmarkSheen();
-  initHeroTypewriter();
+  initHeroTaglineMask();
   initHeroExploreBtn();
   initNavController();
   initContactRipples();
